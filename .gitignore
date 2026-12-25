@@ -1,0 +1,15 @@
+# Local runtime and generated data
+runtime.json
+history-v1.json*
+*.sqlite*
+*.jsonl
+*.jsonl.zst
+__pycache__/
+*.py[cod]
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+package/token-usage/widget/*.exe
+package/token-usage/widget/*.png
+package/token-usage/widget/*.json
