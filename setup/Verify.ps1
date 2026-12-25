@@ -43,7 +43,7 @@ dest.mkdir(parents=True)
 (dest / ('rollout-2026-01-02T00-00-00-' + THREAD + '.jsonl.zst')).write_bytes(zstd.compress(fixture()))
 db = sqlite3.connect(Path(os.environ['CODEX_HOME']) / 'state_5.sqlite')
 db.execute('CREATE TABLE threads(id, rollout_path, name, title, thread_source, originator, model, archived, updated_at_ms)')
-db.execute('INSERT INTO threads VALUES (?,?,?,?,?,?,?,?,?)', (THREAD, str(next(dest.glob('*.zst'))), '', '', 'user', 'Codex Desktop', 'gpt-6.3-astra', 0, 1))
+db.execute('INSERT INTO threads VALUES (?,?,?,?,?,?,?,?,?)', (THREAD, str(next(dest.glob('*.zst'))), 'Demo session', '', 'user', 'Codex Desktop', 'gpt-6.3-astra', 0, 1))
 db.commit()
 db.close()
 "@
@@ -58,6 +58,15 @@ db.close()
     if ($LASTEXITCODE) { throw 'History reader failed' }
     $report = $hist | ConvertFrom-Json
     if (!$report.ok -or $report.errors -or $report.periods.all.tokens -ne 130) { throw 'History totals' }
+    $pages = @('refresh all recent user 0', 'list all cost all 0', 'refresh') | & $python @opt (Join-Path $target 'widget\history.py')
+    if ($LASTEXITCODE -or $pages.Count -ne 3) { throw 'Session list IPC failed' }
+    foreach ($index in 0,1) {
+        $page = ($pages[$index] | ConvertFrom-Json).listing
+        if ($page.total -ne 1 -or $page.rows[0].title -ne 'Demo session' -or $page.rows[0].tokens -ne 130 -or
+            $page.rows[0].cost -le 0 -or $page.rows[0].cost -ne $report.periods.all.cost) { throw 'Session list amounts' }
+    }
+    if ($pages[2] -match 'listing|Demo session') { throw 'Summary contained private session metadata' }
+    Write-Output 'Session title, sort, cost and separate summary OK'
     $now = '12345' | & $python @opt (Join-Path $target 'widget\meter_server.py')
     if ($LASTEXITCODE -or !$now) { throw 'Session reader failed' }
     $report = $now | ConvertFrom-Json

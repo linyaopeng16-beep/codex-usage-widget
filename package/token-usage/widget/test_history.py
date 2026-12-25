@@ -1,5 +1,7 @@
 """Regression tests for history.py. All log inputs and timestamps are synthetic."""
 import json
+import sqlite3
+import tempfile
 import sys
 import unittest
 from collections import Counter
@@ -36,7 +38,8 @@ class HistoryTests(unittest.TestCase):
                 tx = dict(path=path, thread_id="hidden-"+path.name, records=self.rows[path])
                 yield tx, Counter({NOW.date().isoformat(): 1}), []
         self.enterContext(patch.object(h.dash, "read_files", files))
-        self.worker = h.History()
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.worker = h.History(self.home)
 
     def test_periods_dedup_and_midnight(self):
         report = self.worker.refresh(NOW)
@@ -76,6 +79,99 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual([m["tokens"] for m in report["models"]], list(range(41,11,-1)))
         self.assertEqual(report["tokens"], sum(range(10,42)))
         self.assertIsNone(report["cost"])
+
+    def metadata(self, rows):
+        db = sqlite3.connect(self.home / "state_5.sqlite")
+        try:
+            db.execute("CREATE TABLE threads(id, name, title, thread_source, model, first_user_message)")
+            db.executemany("INSERT INTO threads VALUES(?,?,?,?,?,?)", rows)
+            db.commit()
+        finally:
+            db.close()
+
+    def test_list_dedup_periods_missing_prices_and_privacy(self):
+        self.metadata([
+            ("hidden-a.jsonl", "相同名称", "PRIVATE", "user", "gpt", "PRIVATE"),
+            ("hidden-b.jsonl.zst", "相同名称", "PRIVATE", "subagent", "gpt", "PRIVATE"),
+        ])
+        report = self.worker.refresh(NOW)
+        for period in ("all", "7", "30"):
+            key = f"{period} tokens all 0"
+            data = self.worker.command("list " + key)
+            listing = data["listing"]
+            expected = report["periods"][period]
+            self.assertEqual(listing["key"], key)
+            self.assertEqual(listing["total"], expected["sessions"])
+            for metric in ("tokens", "cost", "unpriced"):
+                self.assertEqual(listing[metric], expected[metric])
+            self.assertEqual(sum(r["tokens"] for r in listing["rows"]), expected["tokens"])
+            self.assertEqual(listing["rows"][0]["updated"], NOW.strftime("%Y-%m-%d %H:%M"))
+            for value in ("PRIVATE", "hidden-", "shared", "jsonl"):
+                self.assertNotIn(value, json.dumps(listing))
+        full = self.worker.command("list all cost all 0")["listing"]
+        self.assertEqual([r["title"] for r in full["rows"]], ["相同名称"] * 2)
+        self.assertEqual([r["tokens"] for r in full["rows"]], [110,30])
+        self.assertIsNone(full["rows"][1]["cost"])
+        self.assertEqual(full["rows"][1]["unpriced"], 1)
+        owned = self.worker.command("list all recent user 0")["listing"]
+        self.assertEqual((owned["tokens"],owned["total"],owned["unpriced"]), (110,1,0))
+        self.assertNotIn("listing", report)
+        self.assertNotIn("相同名称", json.dumps(self.worker.snapshot, ensure_ascii=False))
+        self.assertNotIn("listing", self.worker.command("refresh"))
+
+    def test_in_memory_pagination_sort_and_refresh(self):
+        self.rows.clear()
+        self.versions.clear()
+        for i in range(15):
+            p = Path(f"{i}.jsonl")
+            self.versions[p] = 1
+            self.rows[p] = [row(str(i), i, 100 + i)]
+        self.worker.refresh(NOW)
+        with patch.object(h.dash, "sources", side_effect=AssertionError("rescan")), \
+                patch.object(h, "_metadata", wraps=h._metadata) as metadata:
+            recent = self.worker.command("list all recent user 0")["listing"]
+            self.assertEqual([r["tokens"] for r in recent["rows"]], list(range(100,106)))
+            pages = [self.worker.command(f"list all tokens all {i}")["listing"] for i in (0,1,2)]
+            self.assertEqual([p["page"] for p in pages], [0,1,2])
+            self.assertEqual([r["tokens"] for p in pages for r in p["rows"]], list(range(114,99,-1)))
+            self.assertEqual(len({r["title"] for p in pages for r in p["rows"]}), 15)
+            end = self.worker.command("list all tokens all 999")["listing"]
+            self.assertEqual((end["page"],end["key"]), (2,"all tokens all 999"))
+            self.assertEqual(metadata.call_count, 1)
+        self.rows.clear()
+        self.versions.clear()
+        empty = self.worker.command("refresh all recent user 0")["listing"]
+        self.assertEqual((empty["rows"],empty["page"],empty["total"]), ([],0,0))
+        for invalid in ("list", "list all recent all -1", "list 3 recent all 0",
+                        "refresh all money user 1", "list all cost bad 1", "bogus"):
+            self.assertFalse(self.worker.command(invalid)["ok"])
+
+    def test_index_fallback_sanitization_and_review(self):
+        self.rows[A].append(row("unknown", 1, 25, "missing"))
+        self.rows[B] = [row("auto", 0, 200, "codex-auto-review")]
+        self.metadata([
+            ("hidden-a.jsonl", None, "PRIVATE", "user", "gpt", "PRIVATE"),
+            ("hidden-b.jsonl.zst", r"C:\private\notes.txt", "PRIVATE", "review", "gpt", "PRIVATE"),
+        ])
+        self.worker.refresh(NOW)
+        first = self.worker.command("list all recent all 0")["listing"]
+        self.assertNotIn("PRIVATE", json.dumps(first))
+        self.assertNotIn("private", json.dumps(first))
+        index = self.home / "session_index.jsonl"
+        entry = {"id":"hidden-a.jsonl", "thread_name":"会话\n标题\x00" + "字"*120}
+        index.write_text("bad\n" + json.dumps(entry), encoding="utf8")
+        self.worker.refresh(NOW)
+        owned = self.worker.command("list all recent user 0")["listing"]
+        self.assertEqual(owned["total"],1)
+        self.assertEqual(owned["tokens"],135)
+        self.assertGreater(owned["cost"],0)
+        self.assertEqual(owned["unpriced"],1)
+        title = owned["rows"][0]["title"]
+        self.assertEqual(len(title),100)
+        self.assertTrue(title.startswith("会话 标题字"))
+        full = self.worker.command("list all tokens all 0")["listing"]
+        self.assertEqual(full["rows"][0]["kind"], "review")
+        self.assertEqual(full["total"],2)
 
 
 if __name__ == "__main__":

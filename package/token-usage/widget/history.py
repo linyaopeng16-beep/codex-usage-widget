@@ -1,6 +1,7 @@
 """In-memory usage snapshots for the Windows popup. One refresh per stdin line."""
 import json
 import os
+import re
 import sys
 from collections import Counter
 from datetime import datetime, timedelta
@@ -13,6 +14,121 @@ import dashboard as dash
 MODEL_FIELDS = ("model", "tokens", "calls", "hit", "cost", "unpriced")
 TOTAL_FIELDS = ("tokens", "sessions", "messages", "days", "peak", "calls", "hit", "cost", "unpriced")
 
+
+PAGE_SIZE = 6
+_UNSAFE_TITLE = re.compile(
+    r"(?:[A-Za-z]:[\\/]|\\\\|(?:^|\s)/\S|file://|(?:^|\s)~[\\/]|"
+    + dash.tu._UUID_RE_TEXT + r"|\b(?:thread|resp|msg)_[a-zA-Z0-9_-]{12,}\b)", re.I)
+_DEFAULT_NAMES = {"user": "未命名会话", "review": "自动审查", "agent": "子任务", "other": "其他任务"}
+
+
+def _title(value):
+    if not isinstance(value, str):
+        return ""
+    name = dash.tu._strip_control_chars(" ".join(value.split())).strip()
+    if not name or _UNSAFE_TITLE.search(name):
+        return ""
+    return name[:100]
+
+
+def _metadata(home, groups):
+    """Keep titles in the worker. Never fall back to a transcript or message body."""
+    if not groups:
+        return {}
+    fields = {row[1] for row in dash.tu._state_db_query(home, "PRAGMA table_info(threads)", ())}
+    names, kinds = {}, {}
+    if "id" in fields:
+        # In some schemas title is the first message, not the desktop thread name.
+        select = []
+        for column in ("name", "title", "thread_source", "model"):
+            expr = column if column in fields else "NULL"
+            if column in ("name", "title"):
+                if "first_user_message" in fields:
+                    expr = f"nullif({expr},first_user_message)"
+                expr = f"substr({expr},1,256)"
+            select.append(expr)
+        sql = "SELECT id," + ",".join(select) + " FROM threads"
+        for tid, name, title, source, model in dash.tu._state_db_query(home, sql, ()):
+            if tid not in groups:
+                continue
+            names[tid] = _title(name) or _title(title)
+            if model == "codex-auto-review" or source in ("review", "guardian", "auto_review"):
+                kinds[tid] = "review"
+            elif source in ("agent", "subagent"):
+                kinds[tid] = "agent"
+            elif source in ("automation", "exec", "internal"):
+                kinds[tid] = "other"
+    missing = {tid for tid in groups if not names.get(tid)}
+    if missing:
+        index = dash.tu._resolve_within(home / "session_index.jsonl", home)
+        if index is not None:
+            try:
+                with index.open("rb") as f:
+                    for raw in f:
+                        try:
+                            item = json.loads(raw)
+                        except (ValueError, RecursionError):
+                            continue
+                        tid = item.get("id") if isinstance(item, dict) else None
+                        if isinstance(tid, str) and tid in missing:
+                            names[tid] = _title(item.get("thread_name"))
+            except OSError:
+                pass
+    fallback = Counter()
+    labels = {}
+    for tid, group in groups.items():
+        kind = "review" if group["review"] else kinds.get(tid, "user")
+        name = names.get(tid)
+        if not name:
+            fallback[kind] += 1
+            name = f"{_DEFAULT_NAMES[kind]} {fallback[kind]:02d}"
+        labels[tid] = (name, kind)
+    return labels
+
+
+def _threads(rows, start):
+    """Use the same de-duplicated, individually priced records as the overview."""
+    groups = {}
+    for day, _, tid, metrics in rows:
+        if day < start:
+            continue
+        if tid not in groups:
+            groups[tid] = dict(tokens=0, cost=0, unpriced=0, calls=0, updated="", review=True)
+        group = groups[tid]
+        group["tokens"] += metrics["total_tokens"]
+        group["cost"] += metrics["cost_usd"] or 0
+        group["unpriced"] += metrics["unpriced_calls"]
+        group["calls"] += 1
+        group["updated"] = max(group["updated"], metrics["local_time"])
+        group["review"] &= metrics["model"] == "codex-auto-review"
+    return groups
+
+
+def _price(cost, calls, unpriced):
+    return round(cost, 6) if calls > unpriced else None
+
+
+def _listing(groups, labels, order, scope):
+    rows = []
+    tokens = calls = unpriced = 0
+    cost = 0.0
+    for tid, group in groups.items():
+        title, kind = labels[tid]
+        if scope == "user" and kind != "user":
+            continue
+        tokens += group["tokens"]
+        calls += group["calls"]
+        unpriced += group["unpriced"]
+        cost += group["cost"]
+        rows.append(dict(title=title, kind=kind, updated=group["updated"],
+                         tokens=group["tokens"], unpriced=group["unpriced"],
+                         cost=_price(group["cost"], group["calls"], group["unpriced"])))
+    rows.sort(key=lambda row: row["updated"], reverse=True)
+    if order != "recent":
+        # A known zero is distinct from an unknown price.
+        rows.sort(key=lambda row: row[order] if row[order] is not None else -1, reverse=True)
+    totals = dict(total=len(rows), tokens=tokens, cost=_price(cost, calls, unpriced), unpriced=unpriced)
+    return totals, rows
 
 def signature(path):
     # Directory metadata can be stale for as long as Codex keeps its writer open.
@@ -28,10 +144,11 @@ def compact(tx, catalog):
     for day, hour, tid, row in dash.local_rows(priced["speed_records"], tx["thread_id"]):
         metrics = {key: row.get(key) for key in dash.FIELDS.values()}
         metrics["model"] = row["model"]
+        metrics["local_time"] = row["when"].astimezone().isoformat(" ", timespec="microseconds")
         yield row["keys"][0], (day, hour, tid, metrics)
 
 
-def aggregate(files, today):
+def aggregate(files, today, groups=None):
     dates = [(today - timedelta(days=n)).isoformat() for n in range(181, -1, -1)]
     daily = dict.fromkeys(dates, 0)
     hours = {date: [0] * 24 for date in dates[-30:]}
@@ -59,6 +176,8 @@ def aggregate(files, today):
         result = {name: report[name] for name in TOTAL_FIELDS}
         result["models"] = [{name: m[name] for name in MODEL_FIELDS} for m in report["models"][:30]]
         periods[key] = result
+        if groups is not None:
+            groups[key] = _threads(rows, start)
     return dict(today=dates[-1], periods=periods, daily=daily, hours=hours, errors=errors)
 
 
@@ -67,7 +186,9 @@ class History:
         self.home = home
         self.catalog = dash.tu.load_pricing_catalog(env={})
         self.cache = {}
-        self.snapshot = None
+        self.snapshot = self.report = None
+        self.groups = {}
+        self.labels = self.selection = None
 
     def refresh(self, now=None):
         paths = dash.sources(self.home)
@@ -89,20 +210,47 @@ class History:
         now = now or datetime.now()
         if (changed or len(current) != len(self.cache) or self.snapshot is None
                 or self.snapshot["today"] != now.date().isoformat()):
-            self.snapshot = aggregate((current[p] for p in paths if p in current), now.date())
+            self.snapshot = aggregate((current[p] for p in paths if p in current), now.date(), self.groups)
         self.cache = current
         report = dict(self.snapshot, ok=True, stamp=now.strftime("%H:%M"))
         report["errors"] += len(paths) - len(stamps) + stats["errors"]
-        if not current and report["errors"]:
+        self.report = {"ok": False} if not current and report["errors"] else report
+        self.labels = self.selection = None
+        self.rows = []
+        return self.report
+
+    def command(self, line):
+        parts = line.split()
+        if parts == ["refresh"]:
+            return self.refresh()
+        if len(parts) != 5:
             return {"ok": False}
-        return report
+        action, period, order, scope, number = parts
+        if (action not in ("list", "refresh") or period not in ("all", "30", "7")
+                or order not in ("recent", "cost", "tokens") or scope not in ("user", "all")
+                or not re.fullmatch("[0-9]{1,9}", number)):
+            return {"ok": False}
+        if action == "refresh" or self.report is None:
+            self.refresh()
+        if not self.report["ok"]:
+            return self.report
+        if self.labels is None:
+            self.labels = _metadata(self.home, self.groups["all"])
+        key = (period, order, scope)
+        if key != self.selection:
+            self.totals, self.rows = _listing(self.groups[period], self.labels, order, scope)
+            self.selection = key
+        page = min(int(number), max(0, len(self.rows) - 1) // PAGE_SIZE)
+        begin = page * PAGE_SIZE
+        rows = [dict(row, updated=row["updated"][:16]) for row in self.rows[begin:begin + PAGE_SIZE]]
+        return dict(self.report, listing=dict(self.totals, key=" ".join(parts[1:]), page=page, rows=rows))
 
 
 if __name__ == "__main__":
     history = History()
     for command in sys.stdin:
         try:
-            data = history.refresh() if command.strip() == "refresh" else {"ok": False}
+            data = history.command(command)
             reply = json.dumps(data, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
         except Exception:
             reply = '{"ok":false}'

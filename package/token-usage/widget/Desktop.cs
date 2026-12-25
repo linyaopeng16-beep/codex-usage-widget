@@ -100,7 +100,8 @@ internal enum View { Closed, Peek, Session, History }
 
 internal sealed class Anchor {
     internal const int BadgeId=1, Link=2, Quit=3, Close=4, Overview=5, Models=6, All=7, Month=8, Week=9,
-                       Refresh=10, Prev=11, Next=12, Back=13, UpdateId=14, Cell=100;
+                       Refresh=10, Prev=11, Next=12, Back=13, UpdateId=14,
+                       Sessions=15, Recent=16, ByToken=17, ByCost=18, Scope=19, Cell=100, Row=400;
     internal const int BadgeW=65,BadgeH=26,PeekW=268,PeekH=474,Width=480,Height=310,Gap=7,PageSize=6;
     internal Rectangle Badge, Panel;
     internal float Scale;
@@ -108,7 +109,15 @@ internal sealed class Anchor {
     internal bool Pinned {get{return Mode==View.Session||Mode==View.History;}}
     internal bool SessionVisible {get{return Mode==View.Peek||Mode==View.Session;}}
     internal int Hot, Revision, Page, ModelCount;
-    internal bool ModelTab, WantsUpdate, InstallRequested;
+    internal int Tab=Overview, SessionCount, SessionRows, Sort=Recent;
+    internal bool IncludeBackground, WantsUpdate, InstallRequested;
+    internal bool ModelTab {get{return Tab==Models;}}
+    internal bool ListTab {get{return Tab==Sessions;}}
+    internal int ItemCount {get{return ListTab?SessionCount:ModelCount;}}
+    internal string ListKey {get{
+        string order=Sort==Recent?"recent":Sort==ByToken?"tokens":"cost";
+        return Period+" "+order+(IncludeBackground?" all ":" user ")+Page.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }}
     internal UpdateAgent.State UpdateStatus=new UpdateAgent.State("检查更新");
     internal bool HasOffer {get{return UpdateStatus.Version!=null;}}
     internal int DetailHeight {get{return PeekH+(HasOffer?36:0);}}
@@ -134,13 +143,18 @@ internal sealed class Anchor {
             case Quit:return new Rectangle(187,436,77,36);
             case Close:return new Rectangle(446,7,26,26);
             case Back:return new Rectangle(7,7,86,26);
-            case Refresh:return new Rectangle(194,7,26,26);
+            case Sessions:return new Rectangle(193,7,44,26);
+            case Refresh:return new Rectangle(240,7,26,26);
+            case Recent:return new Rectangle(12,38,208,26);
+            case ByToken:return new Rectangle(221,38,119,26);
+            case ByCost:return new Rectangle(342,38,126,26);
+            case Scope:return new Rectangle(10,273,96,31);
             case Overview:return new Rectangle(99,7,44,26);
             case Models:return new Rectangle(146,7,44,26);
             case All:return new Rectangle(328,7,35,26);
             case Month:return new Rectangle(364,7,41,26);
             case Week:return new Rectangle(406,7,36,26);
-            case Prev:return new Rectangle(384,273,29,31);
+            case Prev:return new Rectangle(349,273,30,31);
             case Next:return new Rectangle(441,273,29,31);
             default:return Rectangle.Empty;
         }
@@ -162,15 +176,27 @@ internal sealed class Anchor {
             return 0;
         }
         if(Button(Back).Contains(p))return Back;
+        if(Button(Sessions).Contains(p))return Sessions;
         for(int id=Close;id<=Refresh;id++)if(Button(id).Contains(p))return id;
-        if(ModelTab){
+        if(ListTab){
+            for(int id=Recent;id<=Scope;id++)if(Button(id).Contains(p))return id;
+            if(p.X>=12&&p.X<468&&p.Y>=65&&p.Y<65+SessionRows*34)return Row+(p.Y-65)/34;
+        }
+        if(ModelTab||ListTab){
             if(Page>0&&Button(Prev).Contains(p))return Prev;
-            if((Page+1)*PageSize<ModelCount&&Button(Next).Contains(p))return Next;
+            if((Page+1)*PageSize<ItemCount&&Button(Next).Contains(p))return Next;
         }else if(p.X>=12&&p.X<468&&p.Y>=152&&p.Y<268) {
             int col=((p.X-11)*Columns-1)/459,row=((p.Y-151)*Rows-1)/119;
             return Cell+row*Columns+col;
         }
         return 0;
+    }
+    internal bool Wheel(Point p,int delta){
+        if(Mode!=View.History||!(ListTab||ModelTab)||!Panel.Contains(p)||delta==0)return false;
+        int end=Math.Max(0,(ItemCount-1)/PageSize);
+        int to=Math.Min(end,Math.Max(0,Page-Math.Sign(delta)));
+        if(to!=Page){Page=to;Hot=pressed=0;Revision++;}
+        return true;
     }
     internal void Press(Point p){pressed=Hit(p);}
     internal void Cancel(){pressed=0;}
@@ -182,9 +208,9 @@ internal sealed class Anchor {
                 if(Pinned){Collapse();return;}
                 Mode=View.Session;enter=leave=-1;wasDown=false;break;
             case Link:
-                Mode=View.History;ModelTab=false;Page=0;enter=leave=-1;wasDown=false;break;
+                Mode=View.History;Tab=Overview;Page=0;enter=leave=-1;wasDown=false;break;
             case Back:
-                Mode=View.Session;ModelTab=false;Page=0;enter=leave=-1;wasDown=false;break;
+                Mode=View.Session;Tab=Overview;Page=0;enter=leave=-1;wasDown=false;break;
             case UpdateId:
                 if(!UpdateStatus.Busy){
                     InstallRequested=HasOffer;WantsUpdate=true;Mode=View.Session;
@@ -193,11 +219,13 @@ internal sealed class Anchor {
                 break;
             case Quit: Quitting=true; break;
             case Close: Collapse();return;
-            case Overview:case Models:ModelTab=id==Models;Page=0;break;
+            case Overview:case Models:case Sessions:Tab=id;Page=0;break;
+            case Recent:case ByToken:case ByCost:Sort=id;Page=0;break;
+            case Scope:IncludeBackground=!IncludeBackground;Page=0;break;
             case All:case Month:case Week:Period=id==All?"all":id==Month?"30":"7";Page=0;break;
             case Refresh: WantsRefresh=true;break;
             case Prev:Page=Math.Max(0,Page-1);break;
-            case Next:if((Page+1)*PageSize<ModelCount)Page++;break;
+            case Next:if((Page+1)*PageSize<ItemCount)Page++;break;
             default:return;
         }
         Hot=0;Revision++;
@@ -250,6 +278,11 @@ internal sealed class Bubble : NativeWindow, IDisposable {
             case 0x20: // WM_SETCURSOR. Set an explicit cursor over this window only.
                 Cursor.Current=CursorAt(Desktop.Mouse);msg.Result=(IntPtr)1;return;
             case 0x21: msg.Result=(IntPtr)3;return;
+            case 0x20A: // WM_MOUSEWHEEL
+                if(anchor.Wheel(Desktop.Mouse,(short)(msg.WParam.ToInt64()>>16))){
+                    if(Changed!=null)Changed();return;
+                }
+                break;
             case 0x201: anchor.Press(Desktop.Mouse);return;
             case 0x202:
                 anchor.Release(Desktop.Mouse);

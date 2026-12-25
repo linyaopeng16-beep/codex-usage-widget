@@ -57,7 +57,25 @@ internal sealed class Summary {
     public int unpriced {get;set;}
     public ModelInfo[] models {get;set;}
 }
+internal sealed class SessionRow {
+    public string title {get;set;}
+    public string updated {get;set;}
+    public string kind {get;set;}
+    public long tokens {get;set;}
+    public double? cost {get;set;}
+    public int unpriced {get;set;}
+}
+internal sealed class SessionList {
+    public string key {get;set;}
+    public int page {get;set;}
+    public int total {get;set;}
+    public long tokens {get;set;}
+    public double? cost {get;set;}
+    public int unpriced {get;set;}
+    public SessionRow[] rows {get;set;}
+}
 internal sealed class History {
+    public SessionList listing {get;set;}
     public bool ok {get;set;}
     public string stamp {get;set;}
     public string today {get;set;}
@@ -119,6 +137,7 @@ internal static partial class Design {
             if(bounds.Width<=0)return;
             if(bounds.Width>width*1.15f && s.Length>4){
                 int keep=Math.Max(2,(int)(s.Length*width/bounds.Width)-1);
+                if(Char.IsHighSurrogate(s[keep-1]))keep--;
                 T(g,s.Substring(0,keep)+"…",x,cy,width,size,c,align,face);return;
             }
             float f=Math.Min(1,width/bounds.Width);

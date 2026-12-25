@@ -1,17 +1,27 @@
-# 安装 Codex Meter v1.2.0
+# 安装 Codex Meter v1.3.0
 
 适用于 Windows 10 / 11 x64、.NET Framework 4.8 和 Codex 桌面版。安装包内置独立的 Python 3.14 运行环境，直接读取普通与 Zstandard 压缩记录。无需另装 Python 或 Node.js，不修改系统 PATH。
 
 ## 在新电脑安装
 
-1. [下载单文件安装器](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/Codex-Meter-v1.2.0-win-x64.exe)，或直接复制这个 EXE 到目标电脑。无需解压或联网下载运行环境。安装器未签名，Windows 可能提示未知发布者。可对照 [SHA256-v1.2.0.txt](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/SHA256-v1.2.0.txt) 核验文件，遵守设备的安全策略。
-2. 以当前 Windows 用户双击 `Codex-Meter-v1.2.0-win-x64.exe`。安装完成后挂件会自动运行。希望下次登录也启动时，勾选「随 Windows 登录启动」并点「完成」。
-3. 切回 Codex 桌面窗口，在右下角的百分比上悬停看用量，单击固定。点底部「用量与热力图」可查看概览和模型。两页都可以点左上角「返回明细」回到固定面板，所选天数会保留。点右上角 ×、徽章或面板外可收起。
+1. [下载单文件安装器](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.3.0-win-x64.exe)，或直接复制这个 EXE 到目标电脑。无需解压或联网下载运行环境。安装器未签名，Windows 可能提示未知发布者。可对照 [SHA256-v1.3.0.txt](https://linyaopeng16-beep.github.io/codex-usage-widget/SHA256-v1.3.0.txt) 核验文件，遵守设备的安全策略。
+2. 以当前 Windows 用户双击 `Codex-Meter-v1.3.0-win-x64.exe`。安装完成后挂件会自动运行。希望下次登录也启动时，勾选「随 Windows 登录启动」并点「完成」。
+3. 切回 Codex 桌面窗口，在右下角的百分比上悬停看用量，单击固定。点底部「用量与热力图」可查看概览、模型和会话。各页都可以点左上角「返回明细」回到固定面板，所选天数会保留。点右上角 ×、徽章或面板外可收起。
 4. 在 Codex 新对话中使用 `$token-usage` 可请求用量快照。新电脑需要先产生本地会话记录才有统计数据。
+
+## 按对话查看用量
+
+打开「用量与热力图」并点顶部「会话」。每行显示会话标题、最近一笔用量记录的本地时间、Token 总数和人民币费用估算。长标题可悬停展开。
+
+- 选择「全部」「30 天」或「7 天」。跨越多个日期的对话只计入所选期间内的记录。
+- 点击列名按最近使用、Token 或费用降序排列。每页 6 条，可用滚轮或底部箭头翻页。
+- 默认显示有用量记录的对话，含归档。勾选「含后台任务」可同时查看子任务、自动审查等记录，合计对应同一时期的概览。跨会话重复的请求只计算一次。
+- 没有参考价格的记录显示「未计价」。金额后有 `+` 表示只统计了能计价的部分，实际费用以账单为准。
+- 标题仅在本机读取和显示，不写入汇总缓存。缺少标题时显示编号。没有用量记录的对话不列为零费用。
 
 ## 自动检查与一键升级
 
-- **已经安装 v1.0.0 或 v1.1.0** 时，先下载并双击一次 [v1.2.0 安装器](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/Codex-Meter-v1.2.0-win-x64.exe)，在弹出的升级窗口点「一键升级」。老版本本身没有检查更新的功能。
+- **已经安装 v1.0.0 或 v1.1.0** 时，先下载并双击一次 [v1.3.0 安装器](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.3.0-win-x64.exe)，在弹出的升级窗口点「一键升级」。老版本本身没有检查更新的功能。
 - **从 v1.2.0 开始**，挂件启动约 10 秒后在 Codex 前台检查一次，此后每 6 小时检查。也可点明细底部「检查更新」。有新版时，徽章会出现蓝点，明细底部会显示目标版本和「一键升级」。点击才会下载安装包。
 - 升级先核对文件大小和 SHA256，再离线自检。确认新版可以运行后，安装器才关闭旧挂件，备份旧目录并启动新版。新版启动失败时尝试恢复旧目录和原进程。登录启动快捷方式和本地统计缓存保持不变。
 - 默认备份位置为 `%USERPROFILE%\.codex\token-usage-backups`。自定义主目录时为 `%CODEX_HOME%\token-usage-backups`。备份包含原目录的全部内容，每次升级会保留一份。自行改过的文件可从备份取回。

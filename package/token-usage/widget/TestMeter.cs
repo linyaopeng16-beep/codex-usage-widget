@@ -56,6 +56,24 @@ internal static class TestMeter {
         Check(a.Mode==View.Session,"press in panel stays open");
         Click(a,Anchor.Link);a.Update(r,s,away,2540,false);
         Check(a.Mode==View.History&&a.Pinned&&!a.SessionVisible&&r.Contains(a.Panel)&&a.Badge==start,"history via link");
+        Click(a,Anchor.Sessions);
+        Check(a.ListTab&&a.ListKey=="all recent user 0","default conversation list");
+        a.SessionCount=13;a.SessionRows=6;
+        Click(a,Anchor.Next);
+        Check(a.Page==1&&a.ListKey=="all recent user 1","list next");
+        Check(a.Wheel(Center(a.Panel),-120)&&a.Page==2,"list wheel");
+        a.Wheel(Center(a.Panel),-120);Check(a.Page==2,"last page");
+        Click(a,Anchor.Prev);Click(a,Anchor.ByToken);
+        Check(a.ListKey=="all tokens user 0","sort and reset");
+        Click(a,Anchor.ByCost);Click(a,Anchor.Month);Click(a,Anchor.Scope);
+        Check(a.ListKey=="30 cost all 0","scope and cost");
+        Click(a,Anchor.Recent);Click(a,Anchor.Scope);Click(a,Anchor.All);
+        Check(a.ListKey=="all recent user 0","recent and user");
+        Check(a.Hit(Center(a.Panel))>=Anchor.Row,"rows never hit the heatmap");
+        Click(a,Anchor.Back);a.Update(r,s,away,2550,false);
+        Check(a.Mode==View.Session&&a.Pinned&&a.Panel==preview,"back from list");
+        Click(a,Anchor.Link);a.Update(r,s,away,2560,false);
+        Check(a.Tab==Anchor.Overview,"back to overview");
         a.ModelCount=11;
         Click(a,Anchor.Week);
         foreach(bool models in new[]{false,true}){
@@ -149,6 +167,26 @@ internal static class TestMeter {
         Check(new HistoryState(null).Current==null,"no cache");
         Console.WriteLine("Corrupt, expired, incomplete, restore, failure and retry OK");
     }
+    static void CheckListCache(){
+        var today=DateTime.Today;
+        var h=new History{ok=true,today=today.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),stamp="12:00",
+            daily=Enumerable.Range(0,182).ToDictionary(i=>i.ToString(),i=>0L),
+            hours=Enumerable.Range(0,30).ToDictionary(i=>i.ToString(),i=>new long[24]),
+            periods=new[]{"all","30","7"}.ToDictionary(k=>k,k=>new Summary{models=new ModelInfo[0]})};
+        var page=new SessionList{key="all recent user 0",total=1,rows=new[]{new SessionRow{
+            title="private-session-marker",updated="2026-01-01 09:10",kind="user",tokens=15000,cost=.13}}};
+        h.listing=page;
+        var raw=new JavaScriptSerializer().Serialize(h);
+        Check(raw.Contains("private-session-marker"),"wire includes visible page");
+        var path=Path.Combine(Path.GetTempPath(),"meter-cache-"+Guid.NewGuid().ToString("N")+".json");
+        try {
+            HistoryState.Save(path,h);
+            Check(!File.ReadAllText(path).Contains("private-session-marker"),"no disk session data");
+            var state=new HistoryState(path);
+            Check(state.Current!=null&&state.Current.listing==null,"cache still valid");
+        }finally{if(File.Exists(path))File.Delete(path);}
+        Console.WriteLine("List navigation, sort, scope and cache privacy OK");
+    }
     [STAThread]static void Main(string[] args){try{Run(args);}catch(Exception e){Console.WriteLine(e.GetType().Name); Console.WriteLine(e.Message);Environment.ExitCode=1;}}
     static void Run(string[] args){
         Application.EnableVisualStyles();
@@ -160,6 +198,7 @@ internal static class TestMeter {
         Check(Design.Money(null,1)=="未计价"&&Design.Money(.000001,0)=="<¥0.0001","CNY missing and small");
         Check(Design.Money(1000,1)=="¥6,700.4000+","CNY partial pricing");
         Console.WriteLine("Currency display, missing rates and rounding OK");
+        CheckListCache();
         if(args.Length==1&&args[0]=="--layout")return;
         var d=new Reading{ok=true,model="gpt-6.3-astra",source="id",at="14:32:34",calls=177,used=187700,capacity=258400,
             ctxFresh=9600,ctxRead=177900,ctxOutput=200,duration=956.1,tokens=21008647,fresh=177900,read=20780647,write=0,output=50100,cost=11.7389,hit=99.15,tps=52.4,first=2.08,reasoning=9500};

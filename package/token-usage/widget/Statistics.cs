@@ -25,23 +25,29 @@ internal static partial class Design {
         Color back=a.Hot==Anchor.Back?Ink:Blue;
         Stroke(g,back,1.5f,P(22,15),P(17,20),P(22,25));
         T(g,"返回明细",30,20,61,12.4f,back);
-        Pill(g,a,Anchor.Overview,"概览",!a.ModelTab);
+        Pill(g,a,Anchor.Overview,"概览",a.Tab==Anchor.Overview);
         Pill(g,a,Anchor.Models,"模型",a.ModelTab);
-        if(a.Hot==Anchor.Refresh)Round(g,195,9,24,22,5,Mid);
+        Pill(g,a,Anchor.Sessions,"会话",a.ListTab);
+        if(a.Hot==Anchor.Refresh)Round(g,241,9,24,22,5,Mid);
         Color rc=a.Hot==Anchor.Refresh||updating?Blue:Quiet;
-        using(var pen=new Pen(rc,1.4f))g.DrawArc(pen,201.5f,14.5f,11,11,9,315);
-        Stroke(g,rc,1.4f,P(208,17),P(212,17),P(212,13));
+        using(var pen=new Pen(rc,1.4f))g.DrawArc(pen,247.5f,14.5f,11,11,9,315);
+        Stroke(g,rc,1.4f,P(254,17),P(258,17),P(258,13));
         string stamp=valid?(h.today==DateId(DateTime.Today)?h.stamp:h.today.Substring(5).Replace('-','/')):"";
-        if(updating)T(g,valid?"更新中 · "+stamp:"更新中",224,20,102,11.8f,Quiet);
-        else if(failed)T(g,valid?"刷新失败 · "+stamp:"刷新失败",224,20,102,11.8f,C(0xFFCC90));
-        else if(valid&&h.errors>0)T(g,h.errors+" 条异常",224,20,102,12,C(0xFFCC90));
-        else if(valid&&a.Hot==Anchor.Refresh)T(g,"更新于 "+stamp,224,20,102,12,Dim);
+        if(updating)T(g,"更新中",269,20,55,11.8f,Quiet);
+        else if(failed)T(g,"刷新失败",269,20,55,11.8f,C(0xFFCC90));
+        else if(valid&&h.errors>0)T(g,h.errors+" 条异常",269,20,55,11.8f,C(0xFFCC90));
+        else if(valid&&a.Hot==Anchor.Refresh)T(g,stamp,269,20,55,12,Dim);
         Pill(g,a,Anchor.All,"全部",a.Period=="all");
         Pill(g,a,Anchor.Month,"30 天",a.Period=="30");
         Pill(g,a,Anchor.Week,"7 天",a.Period=="7");
         if(a.Hot==Anchor.Close)Round(g,447,9,24,22,5,Mid);
         var xc=a.Hot==Anchor.Close?Ink:Quiet;
         Stroke(g,xc,1.45f,P(455,16),P(463,24));Stroke(g,xc,1.45f,P(455,24),P(463,16));
+        if(a.ListTab){
+            var page=valid&&h.listing!=null&&h.listing.key==a.ListKey?h.listing:null;
+            SessionsPanel(g,a,page,failed&&!updating);
+            return;
+        }
         bool waiting=updating||!failed;
         if(!valid&&a.ModelTab){
             a.ModelCount=0;
@@ -132,13 +138,86 @@ internal static partial class Design {
             if(m.tokens>0)Round(g,13,y+12,Math.Max(3,152f*m.tokens/p.models[0].tokens),2.8f,1.4f,C(0x719FE8));
         }
         Rule(g,13,270,454);
-        T(g,"费用合计  "+Money(p.cost,p.unpriced)+(p.unpriced!=0?"  ·  "+Count(p.unpriced)+" 次未计价":""),13,288,360,12.6f,Dim);
-        T(g,(a.Page+1)+" / "+pages,407,288,39,13,Dim,1,Latin);
+        T(g,"费用合计  "+Money(p.cost,p.unpriced)+(p.unpriced!=0?"  ·  "+Count(p.unpriced)+" 次未计价":""),13,288,331,12.6f,Dim);
+        Pager(g,a,pages);
+    }
+    static void Pager(Graphics g,Anchor a,int pages) {
+        T(g,(a.Page+1)+" / "+pages,378,288,63,12.5f,Dim,1,Latin);
         for(int j=0;j<2;j++){
-            int mid=j==0?398:455,dx=j==0?-1:1;
+            int mid=j==0?364:455,dx=j==0?-1:1;
             bool enabled=j==0?a.Page>0:a.Page<pages-1;
             Color tint=!enabled?C(0x575A63):(a.Hot==Anchor.Prev+j?Blue:Ink);
             Stroke(g,tint,1.6f,P(mid-2*dx,284),P(mid+2*dx,288),P(mid-2*dx,292));
+        }
+    }
+    static void SortHeader(Graphics g,Anchor a,int id,string name) {
+        var b=Anchor.Button(id);
+        bool active=a.Sort==id;
+        Color color=active?Blue:a.Hot==id?Ink:Dim;
+        if(a.Hot==id)Round(g,b.X,b.Y+2,b.Width,b.Height-4,4,Mid);
+        bool left=id==Anchor.Recent;
+        T(g,name,b.X+4,51,b.Width-22,12.3f,color,left?0:2);
+        int x=left?119:b.Right-9;
+        if(active){
+            Stroke(g,color,1.25f,P(x,47),P(x,55));
+            Stroke(g,color,1.25f,P(x-3,52),P(x,55),P(x+3,52));
+        }else{
+            Stroke(g,Quiet,1.25f,P(x-3,50),P(x,53),P(x+3,50));
+        }
+    }
+    static void SessionsPanel(Graphics g,Anchor a,SessionList list,bool failed){
+        SortHeader(g,a,Anchor.Recent,"会话 · 最近使用");
+        SortHeader(g,a,Anchor.ByToken,"Token");
+        SortHeader(g,a,Anchor.ByCost,"费用估算（元）");
+        Rule(g,13,64,454);
+        Rule(g,13,270,454);
+        var toggle=a.IncludeBackground;
+        Round(g,15,282,13,13,3,toggle?Blue:Mid,toggle?Blue:Quiet);
+        if(toggle)Stroke(g,Base,1.6f,P(18,288),P(20,291),P(25,285));
+        T(g,"含后台任务",34,288,71,12.1f,a.Hot==Anchor.Scope?Ink:Dim);
+        a.SessionRows=0;
+        if(list==null||list.rows==null){
+            T(g,failed?"读取失败，请点击上方刷新按钮":"正在汇总会话用量…",12,166,456,14,Dim,1);
+            return;
+        }
+        a.SessionCount=list.total;
+        a.SessionRows=Math.Min(Anchor.PageSize,list.rows.Length);
+        a.Page=list.page;
+        if(a.SessionCount==0)T(g,"这段时间没有会话用量记录",12,166,456,14,Dim,1);
+        int hover=a.Hot-Anchor.Row;
+        for(int j=0;j<a.SessionRows;j++){
+            var item=list.rows[j];
+            if(item==null)continue;
+            int y=65+34*j;
+            if(j==hover)Round(g,9,y,462,34,5,Mid);
+            string meta=item.updated;
+            if(item.kind=="review")meta+=" · 自动审查";
+            else if(item.kind=="agent")meta+=" · 子任务";
+            else if(item.kind=="other")meta+=" · 其他";
+            if(item.cost.HasValue&&item.unpriced>0)meta+=" · 部分未计价";
+            T(g,item.title,16,y+10,210,13.3f,Ink);
+            T(g,meta,16,y+25,210,10.8f,Quiet,0,Body);
+            T(g,Count(item.tokens),229,y+17,108,13.8f,Blue,2,Latin);
+            T(g,Money(item.cost,item.unpriced),342,y+17,122,item.cost.HasValue?13.8f:12.5f,
+                item.cost.HasValue?Ink:Quiet,2,item.cost.HasValue?Latin:Body);
+        }
+        string total=Count(list.total)+" 个  ·  "+Short(list.tokens)+" Token  ·  "+Money(list.cost,list.unpriced);
+        T(g,total,109,288,234,12.1f,Dim,1);
+        Pager(g,a,Math.Max(1,(list.total+Anchor.PageSize-1)/Anchor.PageSize));
+        if(hover>=0&&hover<a.SessionRows&&list.rows[hover]!=null){
+            string text=list.rows[hover].title;
+            if(!String.IsNullOrEmpty(text)&&text.Length>15){
+                // Keep long titles local. Render the tooltip away from the hovered row.
+                var indices=System.Globalization.StringInfo.ParseCombiningCharacters(text);
+                int lines=(indices.Length+32)/33;
+                int top=hover<3?65+34*(hover+1)+2:65+34*hover-lines*18-18;
+                Round(g,10,top,460,lines*18+14,6,Base,C(0x55555B));
+                for(int line=0;line<lines;line++){
+                    int begin=indices[line*33];
+                    int end=line+1==lines?text.Length:indices[(line+1)*33];
+                    T(g,text.Substring(begin,end-begin),20,top+16+line*18,439,12.3f,Ink);
+                }
+            }
         }
     }
 }

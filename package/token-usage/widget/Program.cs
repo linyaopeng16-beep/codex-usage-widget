@@ -71,8 +71,8 @@ internal sealed class Reader<T> : IDisposable where T : class, new() {
     public void Dispose(){stopping=true;CloseChild();}
 }
 
-// Only the final dashboard totals are persisted. Raw responses, routes and
-// per-thread data stay in the Python workers. Keep the last good view on error.
+// Only anonymous aggregates may enter the on-disk cache. Session pages and
+// titles stay in memory. Keep the last good view on error.
 internal sealed class HistoryState {
     private readonly string path;
     private History observed;
@@ -117,7 +117,7 @@ internal sealed class HistoryState {
         Failed=!Valid(h);
         if(Failed)return true;
         Current=h;
-        if(path!=null && h.errors==0){
+        if(path!=null && h.errors==0 && h.listing==null){
             pending=h;
             ThreadPool.QueueUserWorkItem(delegate{
                 lock(gate){
@@ -132,7 +132,8 @@ internal sealed class HistoryState {
         try{
             Directory.CreateDirectory(Path.GetDirectoryName(file));
             string tmp=file+".new";
-            File.WriteAllText(tmp,new JavaScriptSerializer().Serialize(data));
+            var totals=new {data.ok,data.stamp,data.today,data.errors,data.periods,data.daily,data.hours};
+            File.WriteAllText(tmp,new JavaScriptSerializer().Serialize(totals));
             if(File.Exists(file))File.Replace(tmp,file,null);
             else File.Move(tmp,file);
         }catch(Exception){ /* Read-only profile or full disk: continue in memory. */ }
@@ -158,6 +159,7 @@ internal sealed class MeterContext : ApplicationContext {
     readonly UpdateAgent updates=new UpdateAgent();
     private long next, lastScan=-60000;
     private int lastRevision;
+    private string requestedList;
     public MeterContext(){
         bubble=new Bubble(anchor);
         bubble.Quit=delegate {ExitThread();};
@@ -197,12 +199,19 @@ internal sealed class MeterContext : ApplicationContext {
             // Give the local route check one frame before showing old data.
             if(opening&&reader.Busy){timer.Interval=16;return;}
             bool open=anchor.Mode==View.History;
-            // Start once at first sight of Codex, even if a cached preview exists.
-            if(!history.Busy && (lastScan<0 ||
-                  (open && (now-lastScan>=30000 || anchor.WantsRefresh || (renderedHistory==null && now-lastScan>8000))))) {
-                lastScan=now;history.Request("refresh");
+            // Page requests reuse the same worker's in-memory deduplicated history.
+            // During a scan, let the UI change tabs freely and send the newest key once idle.
+            string desired=open&&anchor.ListTab?anchor.ListKey:null;
+            if(!history.Busy){
+                bool scan=lastScan<0 || (open && (now-lastScan>=30000 || anchor.WantsRefresh ||
+                    (stats.Current==null && now-lastScan>8000)));
+                if(scan || (desired!=null&&requestedList!=desired)){
+                    if(scan)lastScan=now;
+                    requestedList=desired;
+                    history.Request(desired==null?"refresh":(scan?"refresh ":"list ")+desired);
+                    anchor.WantsRefresh=false;
+                }
             }
-            anchor.WantsRefresh=false;
             var data=reader.Current??waiting;
             bool changed=stats.Accept(history.Current);
             if(stats.Live&&!wasLoaded){loaded.Set();wasLoaded=true;}
