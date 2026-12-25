@@ -9,19 +9,13 @@ description: 查看本机 Codex 的当前会话 Token、上下文、费用估算
 
 ## 使用
 
-在这个 SKILL.md 所在目录运行下列 PowerShell 命令。安装器已在本机检测 Python 和 Node.js。缺少 runtime.json 时用 PATH 中的 python 和 node。
+在这个 SKILL.md 所在目录运行下列 PowerShell 命令。安装包自带独立的 Python 运行环境。
 
 ```powershell
-$python = 'python'
-if (Test-Path -LiteralPath '.\widget\runtime.json') {
-    $runtime = Get-Content -Raw -Encoding UTF8 -LiteralPath '.\widget\runtime.json' | ConvertFrom-Json
-    $python = $runtime.python
-    $env:CODEX_WIDGET_NODE = $runtime.node
-}
-& $python -B -X utf8 .\scripts\dashboard.py --period all
+& '.\runtime\python.exe' -I -B -X utf8 .\scripts\dashboard.py --period all
 ```
 
-- 当前会话用 `--session` 替换 `--period all`，按 CODEX_THREAD_ID 精确匹配；未定位时说明无可用记录，不代用其他线程的数据。
+- 当前会话用 `--session` 替换 `--period all`，按 CODEX_THREAD_ID 精确匹配。未定位时说明无可用记录，不代用其他线程的数据。
 - 历史可指定 `--period 1`、`7`、`30`、`all`。天数按本机日历计算，包含今天。回答文字问题时仅提供用户要求的汇总。
 - 用户想查看面板时，可按当前客户端 visualize 技能的输出约定，追加 `--output "<本线程可视化目录>/usage.html"`。每次使用新文件名。没有可视化支持时用简短中文表格。
 

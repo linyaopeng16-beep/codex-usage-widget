@@ -1,37 +1,26 @@
-# 在另一台 Windows 电脑上安装
+# 安装 Codex Meter v1.1.0
 
-## 准备
+适用于 Windows 10 / 11 x64、.NET Framework 4.8 和 Codex 桌面版。安装包内置独立的 Python 3.14 运行环境，直接读取普通与 Zstandard 压缩记录。无需另装 Python 或 Node.js，不修改系统 PATH。
 
-使用 Windows 10 或 11 x64、Codex 桌面版、.NET Framework 4.x、Python 3.11+ 和支持 Zstandard 的 Node.js，建议 Node.js 24 或更高版本。安装器会实测 Python 的 sqlite3 和 Node.js 的解压接口。缺少依赖会停止，不自动下载或改动 PATH。
+## 在新电脑安装
 
-## 安装
+1. [下载单文件安装器](https://github.com/linyaopeng16-beep/codex-usage-widget/releases/download/v1.1.0/Codex-Meter-v1.1.0-win-x64.exe)，或直接复制这个 EXE 到目标电脑。无需解压或联网下载运行环境。安装器未签名，Windows 可能提示未知发布者。可对照 [SHA256.txt](https://github.com/linyaopeng16-beep/codex-usage-widget/releases/download/v1.1.0/SHA256.txt) 核验文件，遵守设备的安全策略。
+2. 以当前 Windows 用户双击 `Codex-Meter-v1.1.0-win-x64.exe`。安装完成后挂件会自动运行。希望下次登录也启动时，勾选「随 Windows 登录启动」并点「完成」。
+3. 切回 Codex 桌面窗口，在右下角的百分比上悬停看用量，单击固定。点底部「用量与热力图」可查看概览和模型。两页都可以点左上角「返回明细」回到固定面板，所选天数会保留。点右上角 ×、徽章或面板外可收起。
+4. 在 Codex 新对话中使用 `$token-usage` 可请求用量快照。新电脑需要先产生本地会话记录才有统计数据。
 
-1. 把完整压缩包解压到本机文件夹。请保留 `Install.cmd`、`Install.ps1` 和 `token-usage` 的相对位置。
-2. 以普通用户双击 `Install.cmd`。按回车跳过登录启动，输入 `Y` 才会给当前 Windows 用户添加登录启动快捷方式。安装成功后，本次会立即启动挂件。
-3. 切到前台的 Codex 桌面窗口。鼠标悬停在右下角徽章上查看用量，单击固定明细，从明细进入历史面板。在 Codex 新对话中输入 `$token-usage` 使用技能。
-4. 如遇脚本来源或组织策略限制，请先核实发布来源并按本机管理规则处理。启动脚本仅在本次 PowerShell 进程中使用 `RemoteSigned`，不会修改永久执行策略。
+## 已装旧版
 
-默认目录为 `%USERPROFILE%\.codex\skills\token-usage`。已设置 `CODEX_HOME` 时改用 `%CODEX_HOME%\skills\token-usage`。目标已存在时安装器拒绝覆盖。升级前先退出挂件并把旧版本备份到技能目录外。安装后请保留 `widget\runtime.json`，其中只存本机 Python 和 Node.js 路径。迁移到新电脑请使用原始发布包重新安装。
+安装器会保留已有目录并停止安装。先在会话明细中点「退出挂件」，将原有的整个 `token-usage` 文件夹备份到技能目录外，再双击新版 EXE。请保留其他技能、Codex 日志与配置。指向相同安装位置的登录启动项可以继续用，无需重复勾选。
 
-## 停用和卸载
+默认目录是 `%USERPROFILE%\.codex\skills\token-usage`。已设置 `CODEX_HOME` 时改用 `%CODEX_HOME%\skills\token-usage`。请使用本机普通目录，安装器会拒绝网络盘和经过链接的目录。
 
-- 临时停用可在明细面板点退出。需要恢复时双击安装目录中的 `widget\CodexUsageWidget.exe`。
-- 关闭登录启动可在资源管理器地址栏输入 `shell:startup`，只移除指向本挂件的 `CodexUsageWidget.lnk`。
-- 手动卸载先退出挂件、移除上述快捷方式，再移走这个 `token-usage` 文件夹。需要清理统计缓存时，可另行移走 `%LOCALAPPDATA%\CodexUsageWidget\history-v1.json`。保留 Codex 的会话和配置。
+## 重新打开和卸载
 
-## 可选命令
-
-在解压后的安装器目录打开 PowerShell。下面每一行都是独立示例。
-
-```powershell
-.\Install.cmd -CheckOnly
-.\Install.cmd -NoStart -NoStartup
-.\Install.cmd -Startup
-.\Install.cmd -Destination "D:\临时 测试\token-usage" -NoStart -NoStartup
-```
-
-`-CheckOnly` 只检查文件与运行环境。`-NoStart` 跳过本次启动。`-Startup` 显式启用当前用户登录启动。`-NoStartup` 跳过登录启动设置，保留已有快捷方式。`-Destination` 是新建的完整目标目录，放在技能搜索路径外时 Codex 不会自动发现技能。命令行带参数时不会弹出选择提示。
+- 退出后，双击安装目录中的 `widget\CodexUsageWidget.exe` 可重新启动。挂件只在 Codex 窗口位于前台时显示。
+- 在资源管理器地址栏输入 `shell:startup`，只移除指向该挂件的 `CodexUsageWidget.lnk` 可关闭登录启动。
+- 卸载时先退出挂件，移除它的登录启动快捷方式，然后移走该 `token-usage` 文件夹。如需清理汇总缓存，可另行移走 `%LOCALAPPDATA%\CodexUsageWidget\history-v1.json`。
 
 ## 数据范围
 
-挂件只读取这台电脑的 Codex 记录。新设备还没有使用记录时，先在本机完成一次对话。当前会话识别依赖桌面版的导航日志和本地索引，无法识别时可能显示最近活跃会话或暂无数据。费用为参考估算，不代表账单。
+仅在本机读取 Codex 日志与用量记录。当前会话无法识别时可能标记为最近活跃会话或暂无数据。费用为 API 等值估算，实际扣费请以账单为准。内置运行环境的许可证见安装目录中的 `runtime\LICENSE.txt`。

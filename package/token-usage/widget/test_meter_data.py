@@ -2,7 +2,7 @@
 import io
 import json
 import sqlite3
-import subprocess
+from compression import zstd
 import sys
 import tempfile
 import unittest
@@ -133,9 +133,7 @@ class RolloutPathTests(unittest.TestCase):
         data = (event("session_meta", id=ident or self.tid) + context +
                 event("event_msg", type="task_started") + modern + snapshot)
         if path.suffix == ".zst":
-            script = "process.stdout.write(require('node:zlib').zstdCompressSync(require('node:fs').readFileSync(0)))"
-            data = subprocess.check_output(["node", "-e", script], input=data,
-                                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            data = zstd.compress(data)
         path.write_bytes(data)
 
     def query(self, path):
@@ -166,7 +164,7 @@ class RolloutPathTests(unittest.TestCase):
         imported = self.path.with_name(self.path.stem + "_" + self.other + ".jsonl")
         self.write(imported.with_suffix(".jsonl.zst"))
         self.check_usage(imported)
-        with patch.object(md.subprocess, "run", side_effect=AssertionError):
+        with patch.object(md, "accounting_lines", side_effect=AssertionError):
             self.check_usage(imported)
 
     def test_no_usage_distinct_from_missing_and_corrupt(self):

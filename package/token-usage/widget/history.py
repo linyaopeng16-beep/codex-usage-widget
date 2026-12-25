@@ -1,25 +1,15 @@
 """In-memory usage snapshots for the Windows popup. One refresh per stdin line."""
 import json
 import os
-import subprocess
 import sys
 from collections import Counter
 from datetime import datetime, timedelta
-from functools import partial
 from pathlib import Path
-from types import SimpleNamespace
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import dashboard as dash
 
-# The installed dashboard reader owns its Node launch. Configure only this
-# isolated worker's reader, without changing subprocess or dashboard.py on disk.
-dash.subprocess = SimpleNamespace(
-    PIPE=subprocess.PIPE,
-    Popen=partial(subprocess.Popen, stderr=subprocess.DEVNULL,
-                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)),
-)
 MODEL_FIELDS = ("model", "tokens", "calls", "hit", "cost", "unpriced")
 TOTAL_FIELDS = ("tokens", "sessions", "messages", "days", "peak", "calls", "hit", "cost", "unpriced")
 

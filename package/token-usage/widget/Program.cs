@@ -22,13 +22,9 @@ internal sealed class Reader<T> : IDisposable where T : class, new() {
     internal T Current { get { return last; } }
     internal Process Start() {
         var dir=AppDomain.CurrentDomain.BaseDirectory;
-        var settings=new JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,string>>(
-            File.ReadAllText(Path.Combine(dir,"runtime.json")));
-        string python=settings["python"],node=settings["node"];
-        if(!Path.IsPathRooted(python)||!File.Exists(python))throw new FileNotFoundException("Python");
-        if(!Path.IsPathRooted(node)||!File.Exists(node))throw new FileNotFoundException("Node.js");
-        var psi = new ProcessStartInfo(python, "-I -B -u -X utf8 "+script);
-        psi.EnvironmentVariables["CODEX_WIDGET_NODE"]=node;
+        string python=Path.GetFullPath(Path.Combine(dir,"..","runtime","python.exe"));
+        if(!File.Exists(python))throw new FileNotFoundException("Embedded Python");
+        var psi=new ProcessStartInfo(python,"-I -B -u -X utf8 "+script);
         psi.WorkingDirectory=dir;
         psi.CreateNoWindow=true; psi.UseShellExecute=false;
         psi.WindowStyle=ProcessWindowStyle.Hidden;

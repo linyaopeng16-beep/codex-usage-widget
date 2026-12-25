@@ -2,16 +2,16 @@
 import argparse
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
-from io import StringIO
 import json
 import os
 from pathlib import Path
-import re
-import subprocess
-
-import usage_core as tu
+import sys
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import usage_core as tu
+from rollout_reader import READ_ERRORS, accounting_lines
+
 HOME = Path(os.environ.get("CODEX_HOME") or Path.home()/".codex")
 FIELDS = dict(tokens="total_tokens", fresh="input_tokens", read="cache_read_tokens",
               write="cache_creation_tokens", output="output_tokens", reasoning="thinking_tokens",
@@ -34,46 +34,21 @@ def sources(home, thread=None):
 
 
 def read_files(paths, stats):
-    """One local Node process streams Zstandard and plain files without temporary logs."""
-    if not paths:
-        return
-    with subprocess.Popen([os.environ.get("CODEX_WIDGET_NODE", "node"), str(HERE/"rollouts.cjs")], stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, text=True, encoding="utf-8") as proc:
-        proc.stdin.write(json.dumps([str(p) for p in paths]))
-        proc.stdin.close()
-        for path in paths:
-            rows, messages, turns = StringIO(), Counter(), []
-            for line in proc.stdout:
-                if line.startswith('{"end":'):
-                    end = json.loads(line)
-                    break
-                if line.startswith('{"time":'):
-                    entry = json.loads(line)
-                    if entry["metric"] == "turn":
-                        turns.append(entry)
-                    else:
-                        dt = tu._parse_iso_timestamp(entry["time"])
-                        if dt:
-                            messages[dt.astimezone().date().isoformat()] += 1
-                else:
-                    rows.write(line)
-            else:
-                raise RuntimeError("Incomplete rollout stream")
-            if end.get("error"):
-                stats["errors"] += 1
-                continue
-            stats["bad_lines"] += end["bad"]
-            stats["files"] += 1
-            stats["compressed"] += int(path.suffix == ".zst")
-            stats["large"] += int(path.stat().st_size > tu.MAX_TRANSCRIPT_BYTES)
-            rows.seek(0)
-            # Only filtered records reach this reader, even for multi-GB rollouts.
-            tx = tu._read_transcript(path, max_bytes=max(path.stat().st_size, 2**31),
-                                     usage_stream=rows)
-            tx["thread_id"] = tx["meta"].get("id") or tx["thread_id"]
-            yield tx, messages, turns
-        if proc.wait():
-            raise RuntimeError("Local reader failed")
+    """Read files independently so an unreadable archive cannot hide healthy sessions."""
+    for path in paths:
+        messages, turns, local = Counter(), [], Counter()
+        try:
+            size = path.stat().st_size
+            rows = accounting_lines(path, messages=messages, turns=turns, stats=local)
+            tx = tu._read_transcript(path, max_bytes=max(size, 2**31), usage_stream=rows)
+        except READ_ERRORS:
+            stats["errors"] += 1
+            continue
+        stats["bad_lines"] += local["bad_lines"]
+        stats["files"] += 1
+        stats["compressed"] += int(path.suffix == ".zst")
+        stats["large"] += int(size > tu.MAX_TRANSCRIPT_BYTES)
+        yield tx, messages, turns
 
 
 def summary(rows, messages):

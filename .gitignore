@@ -13,3 +13,6 @@ Thumbs.db
 package/token-usage/widget/*.exe
 package/token-usage/widget/*.png
 package/token-usage/widget/*.json
+
+dist/
+package/token-usage/runtime/

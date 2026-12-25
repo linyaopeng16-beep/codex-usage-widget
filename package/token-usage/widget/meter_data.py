@@ -3,13 +3,13 @@ import json
 import os
 import re
 import sys
-import subprocess
 from collections import Counter
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import usage_core as tu
+from rollout_reader import READ_ERRORS, accounting_lines, read_line
 
 HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
 RATES = tu.load_pricing_catalog(env={})
@@ -145,53 +145,28 @@ class Usage:
         self.start = stamp
 
     def _read_compressed(self):
-        # The existing dashboard helper streams Zstandard locally and emits
-        # only filtered accounting events. Never unpack a chat to disk.
         st = self.path.stat()
         signature = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
         if signature == self.identity:
             return
         self.__init__(self.path)
-        proc = subprocess.run(
-            [os.environ.get("CODEX_WIDGET_NODE", "node"), str(SCRIPTS / "rollouts.cjs")],
-            input=json.dumps([str(self.path)]).encode("utf-8"),
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=60,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        expected = _file_id(self.path)
-        verified = complete = False
-        for line in proc.stdout.splitlines():
-            if line.startswith(b'{"end":'):
-                end = json.loads(line)
-                complete = end.get("end") and not end.get("error")
-                break
-            if line.startswith(b'{"time":'):
-                if b'"metric":"turn"' in line:
-                    first = tu._safe_int(json.loads(line).get("ttft"))
-                    if first is not None and first >= 0:
-                        self.n_first += 1
-                        self.ms_first += first
-                continue
-            if b'"type":"session_meta"' in line[:128]:
-                if str(json.loads(line)["payload"].get("id", "")).lower() != expected:
-                    raise ValueError("Session mismatch")
-                verified = True
-                continue
-            self.offset += len(line) + 1
+        for line in accounting_lines(self.path, expected_id=_file_id(self.path)):
+            self.offset += len(line)
             self.consume(line)
-        if not complete or not verified:
-            raise ValueError("Incomplete compressed session")
         self.identity = signature
 
     def _read_plain(self):
         with self.path.open("rb") as fh:
             stat = os.fstat(fh.fileno())  # Windows dir entries can lag a file held open by Codex
-            identity = (stat.st_dev, stat.st_ino, stat.st_ctime_ns)
+            # Python 3.14 exposes creation time separately on Windows.
+            created = getattr(stat, "st_birthtime_ns", None)
+            identity = (stat.st_dev, stat.st_ino, created if created is not None else stat.st_ctime_ns)
             if self.identity != identity or stat.st_size < self.offset:
                 self.__init__(self.path)
                 self.identity = identity
             fh.seek(self.offset)
             while self.offset < stat.st_size:
-                line = fh.readline()
+                line = read_line(fh)
                 if not line.endswith(b"\n"):
                     break  # wait for Codex to finish the last JSON line
                 self.offset = fh.tell()
@@ -269,7 +244,7 @@ class Meter:
                     continue
                 usage = self.cache.pop(path, None) or Usage(path)
                 result = usage.update()
-            except (OSError, ValueError, subprocess.SubprocessError):
+            except READ_ERRORS:
                 if tid:
                     return dict(no, state="error")
                 continue

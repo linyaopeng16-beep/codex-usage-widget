@@ -100,7 +100,7 @@ internal enum View { Closed, Peek, Session, History }
 
 internal sealed class Anchor {
     internal const int BadgeId=1, Link=2, Quit=3, Close=4, Overview=5, Models=6, All=7, Month=8, Week=9,
-                       Refresh=10, Prev=11, Next=12, Cell=100;
+                       Refresh=10, Prev=11, Next=12, Back=13, Cell=100;
     internal const int BadgeW=65,BadgeH=26,PeekW=268,PeekH=474,Width=480,Height=310,Gap=7,PageSize=6;
     internal Rectangle Badge, Panel;
     internal float Scale;
@@ -128,9 +128,10 @@ internal sealed class Anchor {
             case Link:return new Rectangle(6,436,161,36);
             case Quit:return new Rectangle(185,436,79,36);
             case Close:return new Rectangle(446,7,26,26);
-            case Refresh:return new Rectangle(128,7,26,26);
-            case Overview:return new Rectangle(10,7,44,26);
-            case Models:return new Rectangle(57,7,44,26);
+            case Back:return new Rectangle(7,7,86,26);
+            case Refresh:return new Rectangle(194,7,26,26);
+            case Overview:return new Rectangle(99,7,44,26);
+            case Models:return new Rectangle(146,7,44,26);
             case All:return new Rectangle(328,7,35,26);
             case Month:return new Rectangle(364,7,41,26);
             case Week:return new Rectangle(406,7,36,26);
@@ -153,6 +154,7 @@ internal sealed class Anchor {
             if(Button(Quit).Contains(p))return Quit;
             return 0;
         }
+        if(Button(Back).Contains(p))return Back;
         for(int id=Close;id<=Refresh;id++)if(Button(id).Contains(p))return id;
         if(ModelTab){
             if(Page>0&&Button(Prev).Contains(p))return Prev;
@@ -174,6 +176,8 @@ internal sealed class Anchor {
                 Mode=View.Session;enter=leave=-1;wasDown=false;break;
             case Link:
                 Mode=View.History;ModelTab=false;Page=0;enter=leave=-1;wasDown=false;break;
+            case Back:
+                Mode=View.Session;ModelTab=false;Page=0;enter=leave=-1;wasDown=false;break;
             case Quit: Quitting=true; break;
             case Close: Collapse();return;
             case Overview:case Models:ModelTab=id==Models;Page=0;break;

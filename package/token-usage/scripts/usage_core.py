@@ -1,6 +1,6 @@
 """Accounting primitives shared by the local Windows widget and its snapshot view.
 
-The batch input consists of accounting events from rollouts.cjs. The live view
+The batch input consists of accounting events from rollout_reader.py. The live view
 provides already selected counters. Neither path needs a copy of chat text.
 """
 import json

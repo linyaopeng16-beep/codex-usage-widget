@@ -55,6 +55,15 @@ internal static class TestMeter {
         Click(a,Anchor.Link);a.Update(r,s,away,2540,false);
         Check(a.Mode==View.History&&a.Pinned&&!a.SessionVisible&&r.Contains(a.Panel)&&a.Badge==start,"history via link");
         a.ModelCount=11;
+        Click(a,Anchor.Week);
+        foreach(bool models in new[]{false,true}){
+            if(models){Click(a,Anchor.Models);Click(a,Anchor.Next);}
+            var back=Hit(a,Anchor.Back);
+            Click(a,Anchor.Back);a.Update(r,s,back,2570,false);a.Update(r,s,away,2840,false);
+            Check(a.Mode==View.Session&&a.Pinned&&a.Panel==preview&&a.Badge==start,"back pins session");
+            Click(a,Anchor.Link);a.Update(r,s,away,2850,false);
+            Check(a.Mode==View.History&&!a.ModelTab&&a.Page==0&&a.Period=="7","reopen heatmap after back");
+        }
         Click(a,Anchor.Models);Click(a,Anchor.Next);Check(a.Page==1,"next");Click(a,Anchor.Prev);
         Click(a,Anchor.Overview);
         Check(!a.ModelTab&&a.Page==0,"overview");
@@ -130,12 +139,13 @@ internal static class TestMeter {
         Application.EnableVisualStyles();
         foreach(float s in new float[]{1,1.25f,1.5f,2})Layout(new Rectangle(-1300,340,1280,970),s);
         Layout(new Rectangle(5,50,348,322),1);
-        Console.WriteLine("DPI, position, direct click, hover-to-pin, dismissal, history link and heatmap targets OK");
+        Console.WriteLine("DPI, position, direct click, hover-to-pin, dismissal, history link, back from heatmap/models and heatmap targets OK");
         Check(Design.Money(.121724,0)=="¥0.8156"&&Design.Money(1,0)=="¥6.7004","CNY rate");
         Check(Design.Money(11.7389,0)=="¥78.6553"&&Design.Money(0,0)=="¥0.0000","CNY format");
         Check(Design.Money(null,1)=="未计价"&&Design.Money(.000001,0)=="<¥0.0001","CNY missing and small");
         Check(Design.Money(1000,1)=="¥6,700.4000+","CNY partial pricing");
         Console.WriteLine("Currency display, missing rates and rounding OK");
+        if(args.Length==1&&args[0]=="--layout")return;
         var d=new Reading{ok=true,model="gpt-6.3-astra",source="id",at="14:32:34",calls=177,used=187700,capacity=258400,
             ctxFresh=9600,ctxRead=177900,ctxOutput=200,duration=956.1,tokens=21008647,fresh=177900,read=20780647,write=0,output=50100,cost=11.7389,hit=99.15,tps=52.4,first=2.08,reasoning=9500};
         var a=new Anchor();
@@ -167,6 +177,7 @@ internal static class TestMeter {
             Check(File.ReadAllBytes("peek.png").SequenceEqual(File.ReadAllBytes("pinned.png")),"hover and pinned render must match");
             Click(a,Anchor.Link);a.Update(area,1,pt,825,false);
             Check(a.Mode==View.History,"link to statistics");
+            Check(b.CursorAt(Hit(a,Anchor.Back))==Cursors.Hand,"back cursor");
             Check(b.CursorAt(Hit(a,Anchor.Month))==Cursors.Hand&&b.CursorAt(Hit(a,Anchor.Cell+3))==Cursors.Arrow,"cursor hover");
             using(var pic=Design.Render(a,d,null,true))Desktop.Paint(b.Handle,pic,off);
             Box box;Check(GetWindowRect(b.Handle,out box)&&box.r-box.l==Anchor.Width,"native size");
