@@ -1,0 +1,248 @@
+using System;
+using System.ComponentModel;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+using System.Diagnostics;
+using System.IO;
+
+internal static class Desktop {
+    [StructLayout(LayoutKind.Sequential)] struct Rect { public int L,T,R,B; }
+    [StructLayout(LayoutKind.Sequential,Pack=1)] struct Blend { public byte Op, Flags, Alpha, Format; }
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out int pid);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h,out Rect rect);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h,ref Point pt);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder text,int size);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out Point p);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd,IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc,IntPtr obj);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+    [DllImport("user32.dll",SetLastError=true)] static extern bool UpdateLayeredWindow(
+        IntPtr h, IntPtr dc, ref Point pos, ref Size size,IntPtr src,ref Point from,uint key,ref Blend blend,uint flags);
+    [DllImport("user32.dll",SetLastError=true)] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,int flags);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h,int cmd);
+    static IntPtr lastHost;
+    static int lastPid;
+    static bool lastOK;
+    internal static Point Mouse { get { Point p; GetCursorPos(out p); return p; } }
+    internal static IntPtr Foreground { get { return GetForegroundWindow(); } }
+
+    // Query only the foreground top-level window; never change the host's state or focus.
+    internal static bool Host(IntPtr h,out int pid,out Rectangle area,out float scale) {
+        pid=0; area=Rectangle.Empty;scale=1;
+        if(h==IntPtr.Zero || IsIconic(h) || !IsWindowVisible(h))return false;
+        GetWindowThreadProcessId(h,out pid);
+        if(pid<=0)return false;
+        if(h!=lastHost || pid!=lastPid) {
+            lastHost=h; lastPid=pid; lastOK=false;
+            try {
+                using(Process p=Process.GetProcessById(pid)) {
+                    if(!String.Equals(p.ProcessName,"ChatGPT",StringComparison.OrdinalIgnoreCase) &&
+                       !String.Equals(p.ProcessName,"Codex",StringComparison.OrdinalIgnoreCase))return false;
+                    var name=new StringBuilder(128); GetClassName(h,name,name.Capacity);
+                    if(!name.ToString().StartsWith("Chrome_WidgetWin_") && p.MainWindowHandle!=h)return false;
+                    string exe=p.MainModule.FileName;
+                    lastOK=exe.IndexOf(@"\OpenAI.Codex_",StringComparison.OrdinalIgnoreCase)>=0 ||
+                           exe.IndexOf(@"\OpenAI.ChatGPT_",StringComparison.OrdinalIgnoreCase)>=0 ||
+                           exe.IndexOf(@"\OpenAI\",StringComparison.OrdinalIgnoreCase)>=0 ||
+                           exe.IndexOf(@"\Programs\Codex\",StringComparison.OrdinalIgnoreCase)>=0;
+                }
+            } catch(Win32Exception){return false;}catch(InvalidOperationException){return false;}catch(ArgumentException){return false;}
+        }
+        if(!lastOK)return false;
+        Rect r; Point o=new Point(0,0);
+        if(!GetClientRect(h,out r)||!ClientToScreen(h,ref o))return false;
+        area=new Rectangle(o.X,o.Y,r.R-r.L,r.B-r.T);
+        scale=Math.Max(1,GetDpiForWindow(h)/96f);
+        if(area.Width<340*scale||area.Height<320*scale)return false;
+        var screen=Screen.FromRectangle(area).WorkingArea;
+        // Keep the anchor on the visible part of a partially off-screen window.
+        var bottomRight=new Point(area.Right-5,area.Bottom-5);
+        foreach(var monitor in Screen.AllScreens)
+            if(monitor.WorkingArea.Contains(bottomRight)){screen=monitor.WorkingArea;break;}
+        area=Rectangle.Intersect(area,screen);
+        return area.Width>=255*scale && area.Height>=290*scale;
+    }
+    internal static void Hide(IntPtr handle){ ShowWindow(handle,0); }
+    internal static void Position(IntPtr handle,Point pos) {
+        // SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER
+        SetWindowPos(handle,new IntPtr(-1),pos.X,pos.Y,0,0,0x1|0x10|0x40|0x200);
+    }
+    internal static void Paint(IntPtr h,Bitmap art,Point pos) {
+        var dc=GetDC(IntPtr.Zero);
+        var mem=CreateCompatibleDC(dc);
+        IntPtr bmp=IntPtr.Zero,old=IntPtr.Zero;
+        try{
+            bmp=art.GetHbitmap(Color.FromArgb(0));
+            old=SelectObject(mem,bmp);
+            Size size=art.Size;
+            Point from=Point.Empty;
+            var blend=new Blend{Alpha=255,Format=1};
+            if(!UpdateLayeredWindow(h,dc,ref pos,ref size,mem,ref from,0,ref blend,2))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+        } finally {
+            if(old!=IntPtr.Zero)SelectObject(mem,old);
+            if(bmp!=IntPtr.Zero)DeleteObject(bmp);
+            DeleteDC(mem);ReleaseDC(IntPtr.Zero,dc);
+        }
+    }
+}
+
+internal enum View { Closed, Peek, Session, History }
+
+internal sealed class Anchor {
+    internal const int BadgeId=1, Link=2, Quit=3, Close=4, Overview=5, Models=6, All=7, Month=8, Week=9,
+                       Refresh=10, Prev=11, Next=12, Cell=100;
+    internal const int BadgeW=65,BadgeH=26,PeekW=268,PeekH=474,Width=480,Height=310,Gap=7,PageSize=6;
+    internal Rectangle Badge, Panel;
+    internal float Scale;
+    internal View Mode;
+    internal bool Pinned {get{return Mode==View.Session||Mode==View.History;}}
+    internal bool SessionVisible {get{return Mode==View.Peek||Mode==View.Session;}}
+    internal int Hot, Revision, Page, ModelCount;
+    internal bool ModelTab;
+    internal string Period="all";
+    internal bool WantsRefresh, Quitting;
+    private long enter=-1,leave=-1;
+    private bool suppress,wasDown;
+    private int pressed;
+    private static int Px(int value,float s){return (int)Math.Ceiling(value*s);}
+    internal Point Location {get{return Mode==View.Closed?Badge.Location:Panel.Location;}}
+    internal Size Size {get{return new Size(Badge.Right-Location.X,Badge.Bottom-Location.Y);}}
+    internal int Columns {get{return Period=="all"?26:Period=="30"?30:24;}}
+    internal int Rows {get{return Period=="30"?6:7;}}
+    internal void Reset(){
+        enter=leave=-1;Mode=View.Closed;Hot=pressed=0;suppress=wasDown=false;Revision++;
+    }
+    private void Collapse(){ Reset();suppress=true; }
+    internal static Rectangle Button(int id) {
+        switch(id) {
+            case Link:return new Rectangle(6,436,161,36);
+            case Quit:return new Rectangle(185,436,79,36);
+            case Close:return new Rectangle(446,7,26,26);
+            case Refresh:return new Rectangle(128,7,26,26);
+            case Overview:return new Rectangle(10,7,44,26);
+            case Models:return new Rectangle(57,7,44,26);
+            case All:return new Rectangle(328,7,35,26);
+            case Month:return new Rectangle(364,7,41,26);
+            case Week:return new Rectangle(406,7,36,26);
+            case Prev:return new Rectangle(384,273,29,31);
+            case Next:return new Rectangle(441,273,29,31);
+            default:return Rectangle.Empty;
+        }
+    }
+    internal Rectangle Tile(int n){
+        int col=n%Columns,row=n/Columns;
+        int x=12+col*459/Columns,y=152+row*119/Rows;
+        return new Rectangle(x,y,12+(col+1)*459/Columns-x-3,152+(row+1)*119/Rows-y-3);
+    }
+    internal int Hit(Point point) {
+        if(Badge.Contains(point))return BadgeId;
+        if(Mode==View.Closed || !Panel.Contains(point) || Scale<=0)return 0;
+        Point p=new Point((int)((point.X-Panel.Left)/Scale),(int)((point.Y-Panel.Top)/Scale));
+        if(SessionVisible){
+            if(Button(Link).Contains(p))return Link;
+            if(Button(Quit).Contains(p))return Quit;
+            return 0;
+        }
+        for(int id=Close;id<=Refresh;id++)if(Button(id).Contains(p))return id;
+        if(ModelTab){
+            if(Page>0&&Button(Prev).Contains(p))return Prev;
+            if((Page+1)*PageSize<ModelCount&&Button(Next).Contains(p))return Next;
+        }else if(p.X>=12&&p.X<468&&p.Y>=152&&p.Y<268) {
+            int col=((p.X-11)*Columns-1)/459,row=((p.Y-151)*Rows-1)/119;
+            return Cell+row*Columns+col;
+        }
+        return 0;
+    }
+    internal void Press(Point p){pressed=Hit(p);}
+    internal void Cancel(){pressed=0;}
+    internal void Release(Point p){
+        int id=pressed;pressed=0;
+        if(id==0||id!=Hit(p))return;
+        switch(id){
+            case BadgeId:
+                if(Pinned){Collapse();return;}
+                Mode=View.Session;enter=leave=-1;wasDown=false;break;
+            case Link:
+                Mode=View.History;ModelTab=false;Page=0;enter=leave=-1;wasDown=false;break;
+            case Quit: Quitting=true; break;
+            case Close: Collapse();return;
+            case Overview:case Models:ModelTab=id==Models;Page=0;break;
+            case All:case Month:case Week:Period=id==All?"all":id==Month?"30":"7";Page=0;break;
+            case Refresh: WantsRefresh=true;break;
+            case Prev:Page=Math.Max(0,Page-1);break;
+            case Next:if((Page+1)*PageSize<ModelCount)Page++;break;
+            default:return;
+        }
+        Hot=0;Revision++;
+    }
+    internal void Update(Rectangle area,float dpi,Point cursor,long now,bool down) {
+        float s=Math.Min(dpi,Math.Min((area.Width-20)/(float)Width,(area.Height-20)/(float)(Math.Max(Height,PeekH)+Gap+BadgeH)));
+        // Keep the badge anchored at the same position across both panels.
+        int right=area.Right-Px(13,dpi),bottom=area.Bottom-Px(9,dpi);
+        int w=Px(BadgeW,s),h=Px(BadgeH,s);
+        Badge=new Rectangle(right-w,bottom-h,w,h);
+        if(!Badge.Contains(cursor))suppress=false;
+        if(Mode==View.Closed) {
+            if(!suppress&&Badge.Contains(cursor)){
+                if(enter<0)enter=now;
+                if(now-enter>=175){Mode=View.Peek;Revision++;}
+            }else enter=-1;
+        }
+        int pw=Px(Mode==View.History?Width:PeekW,s),ph=Px(Mode==View.History?Height:PeekH,s);
+        Panel=new Rectangle(right-pw,Badge.Top-Px(Gap,s)-ph,pw,ph);
+        bool inside=Badge.Contains(cursor)||Panel.Contains(cursor);
+        if(Mode==View.Peek){
+            bool bridge=cursor.X>=Badge.Left&&cursor.X<right&&cursor.Y>=Panel.Bottom&&cursor.Y<Badge.Top;
+            if(inside||bridge)leave=-1;
+            else if(leave<0)leave=now;
+            else if(now-leave>=225)Reset();
+        } else if(Pinned && down && !wasDown && !inside)Reset();
+        wasDown=down;
+        float prior=Scale; Scale=s;
+        int hot=Hit(cursor);
+        if(hot!=Hot||prior!=s){Hot=hot;Revision++;}
+    }
+}
+
+internal sealed class Bubble : NativeWindow, IDisposable {
+    internal Action Quit, Changed;
+    readonly Anchor anchor;
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    internal static bool ButtonDown { get {return (GetAsyncKeyState(1)&0x8000)!=0 || (GetAsyncKeyState(2)&0x8000)!=0;} }
+    public Bubble(Anchor a){
+        anchor=a;
+        CreateHandle(new CreateParams{ Caption="Codex 用量挂件",Style=unchecked((int)0x80000000),
+            ExStyle=0x80000|0x8000000|0x80,Width=1,Height=1 });
+    }
+    internal Cursor CursorAt(Point pt) {
+        int id=anchor.Hit(pt);
+        return id>0&&id<Anchor.Cell?Cursors.Hand:Cursors.Arrow;
+    }
+    protected override void WndProc(ref Message msg) {
+        switch(msg.Msg){
+            case 0x20: // WM_SETCURSOR. Set an explicit cursor over this window only.
+                Cursor.Current=CursorAt(Desktop.Mouse);msg.Result=(IntPtr)1;return;
+            case 0x21: msg.Result=(IntPtr)3;return;
+            case 0x201: anchor.Press(Desktop.Mouse);return;
+            case 0x202:
+                anchor.Release(Desktop.Mouse);
+                if(anchor.Quitting){if(Quit!=null)Quit();}
+                else if(Changed!=null)Changed();
+                return;
+            case 0x1F: case 0x215:anchor.Cancel();break;
+            case 0x10: if(Quit!=null)Quit();return;
+        }
+        base.WndProc(ref msg);
+    }
+    public void Dispose(){if(Handle!=IntPtr.Zero)DestroyHandle();}
+}

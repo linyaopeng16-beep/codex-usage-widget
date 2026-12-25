@@ -1,0 +1,228 @@
+using System;
+using System.IO;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using System.Windows.Forms;
+using System.Runtime.InteropServices;
+using System.Web.Script.Serialization;
+
+internal static class TestMeter {
+    [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")]static extern int GetWindowLong(IntPtr h,int index);
+    [DllImport("user32.dll")]static extern bool GetWindowRect(IntPtr h,out Box r);
+    [StructLayout(LayoutKind.Sequential)]struct Box { public int l,t,r,b; }
+    static void Check(bool b,string msg){if(!b)throw new Exception(msg);}
+    static Point Center(Rectangle r){return new Point(r.Left+r.Width/2,r.Top+r.Height/2);}
+    static Point Hit(Anchor a,int id){
+        if(id==Anchor.BadgeId)return Center(a.Badge);
+        Point p=Center(id>=Anchor.Cell?a.Tile(id-Anchor.Cell):Anchor.Button(id));
+        return new Point(a.Panel.Left+(int)(p.X*a.Scale),a.Panel.Top+(int)(p.Y*a.Scale));
+    }
+    static void Click(Anchor a,int id){
+        var pt=Hit(a,id);
+        Check(a.Hit(pt)==id,"missed control "+id);
+        a.Press(pt);a.Release(pt);
+    }
+    static void Layout(Rectangle r,float s){
+        var a=new Anchor();Point away=new Point(r.Left-50,r.Top-50);
+        a.Update(r,s,away,0,false);
+        var start=a.Badge;var pt=Center(start);
+        Check(r.Contains(start)&&a.Mode==View.Closed,"initial");
+        a.Update(r,s,pt,1,false);a.Update(r,s,pt,150,false);
+        Check(a.Mode==View.Closed,"early hover");
+        a.Update(r,s,pt,200,false);
+        Check(a.Mode==View.Peek&&a.Badge==start&&r.Contains(a.Panel),"peek");
+        var bridge=new Point(pt.X,a.Panel.Bottom+1);
+        a.Update(r,s,bridge,260,false);a.Update(r,s,bridge,520,false);
+        Check(a.Mode==View.Peek,"bridge");
+        a.Update(r,s,away,530,false);a.Update(r,s,away,810,false);
+        Check(a.Mode==View.Closed,"leave");
+        Click(a,Anchor.BadgeId);a.Update(r,s,pt,850,false);a.Update(r,s,away,1900,false);
+        Check(a.Mode==View.Session&&a.Pinned&&a.SessionVisible&&r.Contains(a.Panel)&&a.Badge==start,"direct click pins session");
+        Check(a.Hit(Center(a.Panel))==0,"session body is not a history control");
+        a.Update(r,s,away,1910,true);
+        Check(a.Mode==View.Closed&&!a.Pinned,"outside click closes session");
+        a.Update(r,s,pt,1920,false);a.Press(pt);
+        a.Update(r,s,pt,2110,false);Check(a.Mode==View.Peek&&!a.Pinned,"hold across hover");
+        var preview=a.Panel;
+        a.Release(pt);a.Update(r,s,pt,2120,false);a.Update(r,s,away,2150,false);a.Update(r,s,away,2500,false);
+        Check(a.Mode==View.Session&&a.Panel==preview&&a.Pinned,"same session stays pinned after hover");
+        a.Update(r,s,Center(a.Panel),2510,true);a.Update(r,s,Center(a.Panel),2520,false);
+        Check(a.Mode==View.Session,"press in panel stays open");
+        Click(a,Anchor.Link);a.Update(r,s,away,2540,false);
+        Check(a.Mode==View.History&&a.Pinned&&!a.SessionVisible&&r.Contains(a.Panel)&&a.Badge==start,"history via link");
+        a.ModelCount=11;
+        Click(a,Anchor.Models);Click(a,Anchor.Next);Check(a.Page==1,"next");Click(a,Anchor.Prev);
+        Click(a,Anchor.Overview);
+        Check(!a.ModelTab&&a.Page==0,"overview");
+        foreach(int filter in new int[]{Anchor.Week,Anchor.Month,Anchor.All}) {
+            Click(a,filter);
+            for(int i=0;i<a.Rows*a.Columns;i++)Check(a.Hit(Hit(a,i+Anchor.Cell))==Anchor.Cell+i,"tile");
+        }
+        Click(a,Anchor.Refresh);Check(a.WantsRefresh,"refresh");
+        a.Press(Hit(a,Anchor.Close));a.Release(Hit(a,Anchor.Month));
+        Check(a.Mode==View.History,"cancel click");
+        Click(a,Anchor.Close);a.Update(r,s,away,3050,false);
+        a.Update(r,s,pt,3100,false);a.Update(r,s,pt,3450,false);
+        Click(a,Anchor.Link);a.Update(r,s,away,3510,false);
+        Check(a.Mode==View.History,"peek link");
+        a.Update(r,s,away,3550,true);Check(a.Mode==View.Closed,"outside dismiss");
+        a.Update(r,s,away,3570,false);
+        Click(a,Anchor.BadgeId);a.Update(r,s,pt,3680,false);Click(a,Anchor.BadgeId);
+        a.Update(r,s,pt,4000,false);a.Update(r,s,pt,4400,false);
+        Check(a.Mode==View.Closed,"badge close stays closed");
+        r.Offset(230,-65);r.Width+=100;a.Update(r,s,away,4500,false);
+        Check(a.Badge.Right==start.Right+330&&a.Badge.Bottom==start.Bottom-65,"position");
+        a.Update(r,s,Center(a.Badge),4600,false);a.Update(r,s,Center(a.Badge),5080,false);
+        Check(a.Mode==View.Peek&&!a.Pinned,"hover after unpin");
+        Click(a,Anchor.BadgeId);a.Update(r,s,Center(a.Badge),5090,false);
+        Click(a,Anchor.Quit);Check(a.Quitting,"exit from pinned details");
+    }
+    static void Save(string name,Anchor a,Reading d,History h) {
+        using(var pic=Design.Render(a,d,h,false))pic.Save(name+".png",ImageFormat.Png);
+    }
+    static void CheckWarmStart(Anchor a,Reading d,History h){
+        var file=Path.GetFullPath("test-history-v1.json");
+        File.WriteAllText(file,"{");
+        Check(new HistoryState(file).Current==null,"truncated preview");
+        File.WriteAllText(file,"{\"ok\":true}");
+        Check(new HistoryState(file).Current==null,"incomplete preview");
+        var serialize=new JavaScriptSerializer();
+        var old=serialize.Deserialize<History>(serialize.Serialize(h));
+        old.today=DateTime.Today.AddDays(-8).ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+        File.WriteAllText(file,serialize.Serialize(old));
+        Check(new HistoryState(file).Current==null,"expired preview");
+        old.today=h.today;
+        old.hours[old.hours.Keys.First()]=new long[5];
+        File.WriteAllText(file,serialize.Serialize(old));
+        Check(new HistoryState(file).Current==null,"bad hourly data");
+        using(var pic=Design.Render(a,d,null,true))pic.Save("initial.png",ImageFormat.Png);
+        HistoryState.Save(file,h);
+        var sw=Stopwatch.StartNew();
+        var cache=new HistoryState(file);
+        var preview=cache.Current;
+        Check(!cache.Live&&!cache.Failed&&preview!=null&&preview.ok,"restore before worker");
+        Check(preview.periods["all"].tokens==h.periods["all"].tokens&&
+              preview.periods["7"].sessions==h.periods["7"].sessions&&
+              preview.daily.Count==182&&preview.hours.Count==30,"restore matches");
+        using(var pic=Design.Render(a,d,preview,true)){
+            sw.Stop();pic.Save("warm.png",ImageFormat.Png);
+        }
+        Console.WriteLine("Restored dashboard + first paint: "+sw.ElapsedMilliseconds+" ms");
+        Click(a,Anchor.Week);
+        using(var pic=Design.Render(a,d,preview,true))pic.Save("warm-week.png",ImageFormat.Png);
+        Click(a,Anchor.All);Click(a,Anchor.Models);
+        using(var pic=Design.Render(a,d,preview,true))pic.Save("warm-models.png",ImageFormat.Png);
+        Click(a,Anchor.Overview);
+        Check(cache.Accept(new History())&&cache.Failed&&cache.Current==preview,"failed refresh retained");
+        using(var pic=Design.Render(a,d,cache.Current,false,cache.Failed))pic.Save("retry.png",ImageFormat.Png);
+        Check(cache.Accept(h)&&cache.Live&&!cache.Failed&&cache.Current==h,"recovery");
+        Check(!cache.Accept(h),"no duplicate processing");
+        Check(cache.Accept(new History())&&cache.Failed&&cache.Current==h,"failure after live update");
+        Check(new HistoryState(null).Current==null,"no cache");
+        Console.WriteLine("Corrupt, expired, incomplete, restore, failure and retry OK");
+    }
+    [STAThread]static void Main(string[] args){try{Run(args);}catch(Exception e){Console.WriteLine(e.GetType().Name); Console.WriteLine(e.Message);Environment.ExitCode=1;}}
+    static void Run(string[] args){
+        Application.EnableVisualStyles();
+        foreach(float s in new float[]{1,1.25f,1.5f,2})Layout(new Rectangle(-1300,340,1280,970),s);
+        Layout(new Rectangle(5,50,348,322),1);
+        Console.WriteLine("DPI, position, direct click, hover-to-pin, dismissal, history link and heatmap targets OK");
+        Check(Design.Money(.121724,0)=="¥0.8156"&&Design.Money(1,0)=="¥6.7004","CNY rate");
+        Check(Design.Money(11.7389,0)=="¥78.6553"&&Design.Money(0,0)=="¥0.0000","CNY format");
+        Check(Design.Money(null,1)=="未计价"&&Design.Money(.000001,0)=="<¥0.0001","CNY missing and small");
+        Check(Design.Money(1000,1)=="¥6,700.4000+","CNY partial pricing");
+        Console.WriteLine("Currency display, missing rates and rounding OK");
+        var d=new Reading{ok=true,model="gpt-6.3-astra",source="id",at="14:32:34",calls=177,used=187700,capacity=258400,
+            ctxFresh=9600,ctxRead=177900,ctxOutput=200,duration=956.1,tokens=21008647,fresh=177900,read=20780647,write=0,output=50100,cost=11.7389,hit=99.15,tps=52.4,first=2.08,reasoning=9500};
+        var a=new Anchor();
+        var area=new Rectangle(0,0,1400,990);
+        a.Update(area,1,Point.Empty,0,false);
+        Save("badge",a,d,null);
+        var pt=Center(a.Badge);
+        a.Update(area,1,pt,1,false);a.Update(area,1,pt,200,false);
+        Save("peek",a,d,null);
+        foreach(string state in new[]{"switching","empty","missing","error"})
+            Save(state,a,new Reading{state=state},null);
+        Save("reference",a,new Reading{ok=true,model="gpt-6.3-astra",calls=1,used=13069,capacity=272000,
+            ctxFresh=12803,ctxRead=0,ctxOutput=266,tokens=13069,fresh=3,read=0,write=12800,output=266,
+            duration=9.6,cost=.121724,hit=0,tps=2463,first=9.5},null);
+        using(var b=new Bubble(a)){
+            var fg=Desktop.Foreground;
+            Check((GetWindowLong(b.Handle,-20)&0x8080080)==0x8080080,"noactivate");
+            Check(b.CursorAt(pt)==Cursors.Hand&&b.CursorAt(Center(a.Panel))==Cursors.Arrow,"cursor");
+            Check(b.CursorAt(Hit(a,Anchor.Link))==Cursors.Hand,"popup cursor");
+            Point off=new Point(-30000,-30000);
+            using(var pic=Design.Render(a,d,null,false))Desktop.Paint(b.Handle,pic,off);
+            Desktop.Position(b.Handle,off);Application.DoEvents();
+            Check(IsWindowVisible(b.Handle)&&Desktop.Foreground==fg,"activation");
+            Click(a,Anchor.BadgeId);a.Update(area,1,pt,800,false);
+            Check(a.Mode==View.Session&&b.CursorAt(Hit(a,Anchor.Link))==Cursors.Hand,"pin from hover");
+            Save("pinned",a,d,null);
+            using(var pic=Design.Render(a,d,null,false))Desktop.Paint(b.Handle,pic,off);
+            Box pinned;Check(GetWindowRect(b.Handle,out pinned)&&pinned.r-pinned.l==Anchor.PeekW,"session width");
+            Check(File.ReadAllBytes("peek.png").SequenceEqual(File.ReadAllBytes("pinned.png")),"hover and pinned render must match");
+            Click(a,Anchor.Link);a.Update(area,1,pt,825,false);
+            Check(a.Mode==View.History,"link to statistics");
+            Check(b.CursorAt(Hit(a,Anchor.Month))==Cursors.Hand&&b.CursorAt(Hit(a,Anchor.Cell+3))==Cursors.Arrow,"cursor hover");
+            using(var pic=Design.Render(a,d,null,true))Desktop.Paint(b.Handle,pic,off);
+            Box box;Check(GetWindowRect(b.Handle,out box)&&box.r-box.l==Anchor.Width,"native size");
+            Desktop.Hide(b.Handle);
+            Console.WriteLine("Native window, no activation, link/hand and content/arrow OK");
+        }
+        History h=null;
+        if(args.Length>0&&File.Exists("stats.json"))h=new JavaScriptSerializer().Deserialize<History>(File.ReadAllText("stats.json"));
+        else using(var hist=new Reader<History>("history.py")){
+            var watch=Stopwatch.StartNew();hist.Request("refresh");
+            using(var now=new Reader<Reading>("meter_server.py")){
+                foreach(var p in Process.GetProcessesByName("ChatGPT")){
+                    using(p){
+                        if(p.MainWindowHandle==IntPtr.Zero)continue;
+                        now.Request(p.Id.ToString());
+                        for(int i=0;i<200&&now.Busy;i++)Thread.Sleep(50);
+                        var x=now.Current;
+                        if(x!=null&&x.ok){
+                            if(x.ctxFresh.HasValue)Check(x.ctxFresh+x.ctxRead+x.ctxOutput==x.used,"context breakdown");
+                            var live=new Anchor();live.Update(area,1,Point.Empty,0,false);
+                            Click(live,Anchor.BadgeId);
+                            live.Update(area,1,Point.Empty,1,false);
+                            live.Update(area,1,Point.Empty,650,false);
+                            Check(live.Mode==View.Session&&live.Pinned,"live click to session");
+                            Save("live",live,x,null);
+                        }
+                        Console.WriteLine("Concurrent session worker status={0}, balanced={1}",x.ok,x.tokens==x.fresh+x.read+x.output+x.write);
+                    }
+                }
+            }
+            for(int i=0;i<1600&&hist.Busy;i++)Thread.Sleep(50);
+            h=hist.Current;Check(h!=null&&h.ok,"history");
+            Console.WriteLine("History loaded in "+watch.ElapsedMilliseconds+" ms; errors="+h.errors);
+            File.WriteAllText("stats.json",new JavaScriptSerializer().Serialize(h));
+        }
+        CheckWarmStart(a,d,h);
+        var today=DateTime.ParseExact(h.today,"yyyy-MM-dd",null);
+        foreach(int filter in new int[]{Anchor.All,Anchor.Week,Anchor.Month}) {
+            Click(a,filter);a.Update(area,1,pt,860,false);
+            string[] labels;var cells=Design.Grid(a,h,today,out labels);
+            if(filter!=Anchor.All)Check(cells.Sum()==h.periods[a.Period].tokens,"heat sum");
+            Save("overview"+a.Period,a,d,h);
+            if(filter==Anchor.All){
+                a.Update(area,1,Hit(a,Anchor.Cell+78),915,false);
+                Save("tile",a,d,h);
+                Click(a,Anchor.Models);Save("models",a,d,h);Click(a,Anchor.Overview);
+            }
+        }
+        Click(a,Anchor.All);
+        a.Update(area,1.5f,Point.Empty,980,false);Save("large",a,d,h);
+        a.Update(area,1,Point.Empty,990,false);
+        var timer=Stopwatch.StartNew();
+        for(int i=0;i<32;i++){
+            a.Update(area,1,Hit(a,Anchor.Cell+i),1000+i,false);
+            using(var pic=Design.Render(a,d,h,false)){}
+        }
+        Console.WriteLine("Mean dashboard paint "+(timer.Elapsed.TotalMilliseconds/32).ToString("F1")+" ms. Daily/hourly OK");
+    }
+}
