@@ -4,7 +4,7 @@
 
 ## 在新电脑安装
 
-1. [下载单文件安装器](https://github.com/linyaopeng16-beep/codex-usage-widget/releases/download/v1.1.0/Codex-Meter-v1.1.0-win-x64.exe)，或直接复制这个 EXE 到目标电脑。无需解压或联网下载运行环境。安装器未签名，Windows 可能提示未知发布者。可对照 [SHA256.txt](https://github.com/linyaopeng16-beep/codex-usage-widget/releases/download/v1.1.0/SHA256.txt) 核验文件，遵守设备的安全策略。
+1. [下载单文件安装器](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/Codex-Meter-v1.1.0-win-x64.exe)，或直接复制这个 EXE 到目标电脑。无需解压或联网下载运行环境。安装器未签名，Windows 可能提示未知发布者。可对照 [SHA256-v1.1.0.txt](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/SHA256-v1.1.0.txt) 核验文件，遵守设备的安全策略。
 2. 以当前 Windows 用户双击 `Codex-Meter-v1.1.0-win-x64.exe`。安装完成后挂件会自动运行。希望下次登录也启动时，勾选「随 Windows 登录启动」并点「完成」。
 3. 切回 Codex 桌面窗口，在右下角的百分比上悬停看用量，单击固定。点底部「用量与热力图」可查看概览和模型。两页都可以点左上角「返回明细」回到固定面板，所选天数会保留。点右上角 ×、徽章或面板外可收起。
 4. 在 Codex 新对话中使用 `$token-usage` 可请求用量快照。新电脑需要先产生本地会话记录才有统计数据。

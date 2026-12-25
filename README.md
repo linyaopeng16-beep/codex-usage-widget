@@ -1,6 +1,6 @@
 # Codex Meter · Windows 用量挂件
 
-[打开下载页与交互演示](https://linyaopeng16-beep.github.io/codex-usage-widget/)　·　[下载 Windows x64 一键安装版](https://github.com/linyaopeng16-beep/codex-usage-widget/releases/download/v1.1.0/Codex-Meter-v1.1.0-win-x64.exe)　·　[安装说明](package/INSTALL.md)　·　[校验文件](https://github.com/linyaopeng16-beep/codex-usage-widget/releases/download/v1.1.0/SHA256.txt)
+[打开下载页与交互演示](https://linyaopeng16-beep.github.io/codex-usage-widget/)　·　[下载 Windows x64 一键安装版](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/Codex-Meter-v1.1.0-win-x64.exe)　·　[安装说明](package/INSTALL.md)　·　[校验文件](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/SHA256-v1.1.0.txt)
 
 在 Codex 桌面窗口右下角查看上下文占用、Token 输入与输出、缓存命中率和人民币费用估算。鼠标悬停预览，单击固定，再点徽章或面板外收起。点明细底部「用量与热力图」切换历史和模型统计，再点左上角「返回明细」即可回到当前会话。
 
@@ -11,7 +11,7 @@
 ## 在另一台电脑上使用
 
 1. 准备 Windows 10 / 11 x64、.NET Framework 4.8 和 Codex 桌面版。**无需单独安装 Python 或 Node.js。**
-2. 下载并双击 [Codex-Meter-v1.1.0-win-x64.exe](https://github.com/linyaopeng16-beep/codex-usage-widget/releases/download/v1.1.0/Codex-Meter-v1.1.0-win-x64.exe)，安装后自动运行。需要登录时自动启动就勾选「随 Windows 登录启动」再点「完成」。此版本未签名，可用 [SHA256 校验文件](https://github.com/linyaopeng16-beep/codex-usage-widget/releases/download/v1.1.0/SHA256.txt) 核对下载。
+2. 下载并双击 [Codex-Meter-v1.1.0-win-x64.exe](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/Codex-Meter-v1.1.0-win-x64.exe)，安装后自动运行。需要登录时自动启动就勾选「随 Windows 登录启动」再点「完成」。此版本未签名，可用 [SHA256 校验文件](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/SHA256-v1.1.0.txt) 核对下载。
 3. 切回 Codex 窗口。安装包附带 `token-usage` 技能，新开对话输入 `$token-usage` 可以查看用量快照。
 
 已有同名技能时安装器会停止。升级前请退出挂件并把旧目录备份到技能目录外，详见 [安装与卸载](package/INSTALL.md)。转发给另一台电脑只需发送 EXE 文件。
