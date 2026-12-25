@@ -1,6 +1,6 @@
 # Codex Meter · Windows 用量挂件
 
-[下载 Windows x64 安装包](https://github.com/linyaopeng16-beep/codex-usage-widget/raw/refs/heads/main/docs/Codex-Meter-v1.0.0-win-x64.zip)　·　[安装说明](package/INSTALL.md)　·　[校验文件](docs/SHA256.txt)
+[打开下载页与交互演示](https://linyaopeng16-beep.github.io/codex-usage-widget/)　·　[下载 Windows x64 安装包](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.0.0-win-x64.zip)　·　[安装说明](package/INSTALL.md)　·　[校验文件](docs/SHA256.txt)
 
 在 Codex 桌面窗口右下角查看上下文占用、Token 输入与输出、缓存命中率和人民币费用估算。鼠标悬停预览，单击固定，再点徽章或面板外收起。点明细底部「用量与热力图」切换历史和模型统计。
 
