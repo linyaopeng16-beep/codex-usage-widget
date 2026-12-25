@@ -1,6 +1,6 @@
 # Codex Meter · Windows 用量挂件
 
-[打开下载页与交互演示](https://linyaopeng16-beep.github.io/codex-usage-widget/)　·　[下载 Windows x64 一键安装版](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/Codex-Meter-v1.1.0-win-x64.exe)　·　[安装说明](package/INSTALL.md)　·　[校验文件](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/SHA256-v1.1.0.txt)
+[打开下载页与交互演示](https://linyaopeng16-beep.github.io/codex-usage-widget/)　·　[下载 Windows x64 一键安装版](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/Codex-Meter-v1.2.0-win-x64.exe)　·　[安装说明](package/INSTALL.md)　·　[校验文件](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/SHA256-v1.2.0.txt)
 
 在 Codex 桌面窗口右下角查看上下文占用、Token 输入与输出、缓存命中率和人民币费用估算。鼠标悬停预览，单击固定，再点徽章或面板外收起。点明细底部「用量与热力图」切换历史和模型统计，再点左上角「返回明细」即可回到当前会话。
 
@@ -11,16 +11,28 @@
 ## 在另一台电脑上使用
 
 1. 准备 Windows 10 / 11 x64、.NET Framework 4.8 和 Codex 桌面版。**无需单独安装 Python 或 Node.js。**
-2. 下载并双击 [Codex-Meter-v1.1.0-win-x64.exe](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/Codex-Meter-v1.1.0-win-x64.exe)，安装后自动运行。需要登录时自动启动就勾选「随 Windows 登录启动」再点「完成」。此版本未签名，可用 [SHA256 校验文件](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/SHA256-v1.1.0.txt) 核对下载。
+2. 下载并双击 [Codex-Meter-v1.2.0-win-x64.exe](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/Codex-Meter-v1.2.0-win-x64.exe)，安装后自动运行。需要登录时自动启动就勾选「随 Windows 登录启动」再点「完成」。此版本未签名，可用 [SHA256 校验文件](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/SHA256-v1.2.0.txt) 核对下载。
 3. 切回 Codex 窗口。安装包附带 `token-usage` 技能，新开对话输入 `$token-usage` 可以查看用量快照。
 
-已有同名技能时安装器会停止。升级前请退出挂件并把旧目录备份到技能目录外，详见 [安装与卸载](package/INSTALL.md)。转发给另一台电脑只需发送 EXE 文件。
+转发给另一台电脑只需发送 EXE 文件。[安装、升级与卸载](package/INSTALL.md)
 
-## v1.1.0 的改动
+## 自动检查与一键升级
 
-- 热力图和模型页新增「返回明细」。返回后保持固定，再打开历史时保留上次选择的时间范围。
-- Windows 安装包包含独立的 Python 运行环境，使用内置 Zstandard 支持，不需要 Node.js。
-- 保留 [v1.0.0 旧版 ZIP](docs/Codex-Meter-v1.0.0-win-x64.zip) 和 [旧版校验值](docs/SHA256.txt)。仅旧版需要系统 Python 和 Node.js。
+- **已经安装 v1.0.0 或 v1.1.0** 时，先下载并双击一次 [v1.2.0 安装器](https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/Codex-Meter-v1.2.0-win-x64.exe)，在弹出的升级窗口点「一键升级」。老版本本身没有检查更新的功能。
+- **从 v1.2.0 开始**，挂件启动约 10 秒后在 Codex 前台检查一次，此后每 6 小时检查。也可点明细底部「检查更新」。有新版时，徽章会出现蓝点，明细底部会显示目标版本和「一键升级」。点击才会下载安装包。
+- 升级先核对文件大小和 SHA256，再离线自检。确认新版可以运行后，安装器才关闭旧挂件，备份旧目录并启动新版。新版启动失败时尝试恢复旧目录和原进程。登录启动快捷方式和本地统计缓存保持不变。
+- 默认备份位置为 `%USERPROFILE%\.codex\token-usage-backups`。自定义主目录时为 `%CODEX_HOME%\token-usage-backups`。备份包含原目录的全部内容，每次升级会保留一份。自行改过的文件可从备份取回。
+- 遇到更高或相同版本、无法识别的同名目录时，安装器停止并保留原文件。自定义技能请先退出挂件，单独备份并移走旧目录再安装。
+
+仅更新检查和下载需要网络。挂件通过 HTTPS 请求本项目 GitHub 上的版本清单，连接失败时会尝试 GitHub Pages。请求不附带会话、路径、用量或设备标识。离线时仍可使用本地统计。安装包没有 Windows 代码签名，SHA256 仅用于检查文件与发布清单是否一致。
+
+<details><summary>查看升级提示示例</summary>
+
+<img src="docs/img/offer.png" alt="示例中可点击一键升级" width="268">
+
+图中版本号为演示数据。历史下载包括 [v1.1.0 一键安装版](docs/Codex-Meter-v1.1.0-win-x64.exe) 和 [v1.0.0 ZIP](docs/Codex-Meter-v1.0.0-win-x64.zip)。
+
+</details>
 
 ## 数据与限制
 
@@ -39,7 +51,14 @@
 .\build.ps1 -RuntimeZip .\python-3.14.11-embed-amd64.zip
 ```
 
-构建自动测试多种缩放下的返回操作、统计读取、中文安装路径和防覆盖。验证通过后生成 `dist\Codex-Meter-v1.1.0-win-x64.exe` 和 `dist\SHA256.txt`。完整嵌入包及其 `runtime\LICENSE.txt` 随安装器分发。可用 `setup\Verify.ps1 -Installer <安装包路径>` 重跑隔离安装测试。
+构建自动测试多种缩放下的返回操作、统计读取、中文安装路径和防覆盖。验证通过后生成 `dist\Codex-Meter-v1.2.0-win-x64.exe` 和 `dist\SHA256.txt`。完整嵌入包及其 `runtime\LICENSE.txt` 随安装器分发。可用 `setup\Verify.ps1 -Installer <安装包路径>` 重跑隔离安装测试。
+
+## 发布后续更新
+
+1. 修改根目录 `VERSION` 为更高的三段版本号。同步更新发布说明和官网静态文案。
+2. 在 Windows PowerShell 运行 `.\stage-release.ps1`，也可以传入 `-RuntimeZip`。它会先构建并验证新版，然后在 `docs` 中写入带版本的 EXE、SHA256 校验文件和 [latest.json](docs/latest.json)。版本号须递增。
+3. 将源代码与这三个文件在同一个提交中推送到 `main`，再将 `docs` 内容同步到 `gh-pages` 根目录。不要覆盖旧版本的 EXE。客户端从固定仓库地址读取清单，文件名由版本号生成。仅提交源代码或创建 GitHub Release 不会触发升级提示。
+4. 可在发布前用 `.\setup\VerifyUpgrade.ps1` 运行回滚测试。使用 `.\setup\RunMigrationTest.ps1 -OldInstaller <旧版绝对路径> -Installer <新版绝对路径>` 验证隔离升级。两个测试只使用临时目录及模拟窗口。
 
 ## 致谢
 

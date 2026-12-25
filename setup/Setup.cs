@@ -1,8 +1,10 @@
-﻿// .NET Framework 4.8, C# 5. Use the compiler's default asInvoker manifest.
+// .NET Framework 4.8, C# 5. Use the compiler's default asInvoker manifest.
 // csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ /out:CodexUsage.exe
 //     /resource:payload.zip,package.zip /r:System.IO.Compression.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll Setup.cs
 // --test-install <absolute destination> runs only the extraction, with no UI or startup action.
-// Exit codes: 0 installed, 2 destination occupied, 3 invalid arguments/path, 4 installation error, 5 launch error.
+// --update <PID> requires the running widget in the selected Codex home and a strictly newer payload.
+// Exit: 0 success, 2 occupied/ineligible, 3 bad arguments/path, 4 setup/preflight error, 5 launch error,
+// 6 cancelled, 7 wrong PID, 8 rolled back, 9 incomplete rollback. SETUP_TEST suppresses completion UI in CI.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -84,46 +86,212 @@ internal static class Setup {
             if(dir) directories.Add(name);
             else files.Add(name,entry);
         }
-        foreach(string name in new[]{ "SKILL.md", Exe, @"runtime\python.exe" })
-            if(!files.ContainsKey(name) || files[name].Length <= 0)
-                throw new InvalidDataException("安装包缺少必要文件。");
         return files;
     }
 
-    static int Install(string target, out string stage) {
-        stage = null;
-        if(Exists(target)) return 2;
-        string parent = Path.GetDirectoryName(target);
+    // A legacy install is identified by its actual v1.1 layout, not just a folder name.
+    static readonly string[] Required = {
+        "SKILL.md", Exe, @"runtime\python.exe", @"scripts\usage_core.py", @"scripts\dashboard.py",
+        @"scripts\rollout_reader.py", @"scripts\rates.json", @"widget\meter_server.py",
+        @"widget\meter_route.py", @"widget\meter_data.py", @"widget\history.py", @"ui\panel.html"
+    };
+    static bool Same(string a,string b) {
+        return String.Equals(Path.GetFullPath(a),Path.GetFullPath(b),StringComparison.OrdinalIgnoreCase);
+    }
+    static Version ParseVersion(string text) {
+        text = text.Trim();
+        Version version;
+        if(!Regex.IsMatch(text,@"^[0-9]+\.[0-9]+\.[0-9]+$") || !Version.TryParse(text,out version))
+            throw new InvalidDataException("无法识别安装包版本。");
+        return version;
+    }
+    static Version PayloadVersion(Dictionary<string,ZipArchiveEntry> files) {
+        foreach(string item in Required)
+            if(!files.ContainsKey(item) || files[item].Length == 0)
+                throw new InvalidDataException("安装包缺少必要文件。");
+        ZipArchiveEntry entry;
+        if(!files.TryGetValue("VERSION",out entry) || entry.Length > 128)
+            throw new InvalidDataException("安装包缺少有效的 VERSION。");
+        using(var reader = new StreamReader(entry.Open(),Encoding.UTF8))
+            return ParseVersion(reader.ReadToEnd());
+    }
+    static Version Installed(string dir) {
+        try {
+            VerifyParents(dir);
+            bool legacy=!Exists(Under(dir,"VERSION")) && !Exists(Under(dir,"runtime")) &&
+                !Exists(Under(dir,@"scripts\rollout_reader.py"));
+            foreach(string item in Required) {
+                string name=legacy && item==@"runtime\python.exe" ? @"widget\runtime.json" :
+                    legacy && item==@"scripts\rollout_reader.py" ? @"scripts\rollouts.cjs" : item;
+                string path = Under(dir,name);
+                VerifyParents(Path.GetDirectoryName(path));
+                var f = new FileInfo(path);
+                if(!f.Exists || (f.Attributes & FileAttributes.ReparsePoint) != 0 || f.Length == 0) return null;
+            }
+            string skill = Under(dir,"SKILL.md");
+            if(new FileInfo(skill).Length > 262144 || !Regex.IsMatch(File.ReadAllText(skill),
+                @"\A---\r?\nname:[ \t]*token-usage[ \t]*\r?\n")) return null;
+            string version = Under(dir,"VERSION");
+            if(!Exists(version)) return legacy ? new Version(1,0,0) : new Version(1,1,0);
+            if((File.GetAttributes(version) & (FileAttributes.Directory|FileAttributes.ReparsePoint)) != 0 ||
+                new FileInfo(version).Length > 128) return null;
+            return ParseVersion(File.ReadAllText(version));
+        } catch(IOException) { return null; }
+          catch(UnauthorizedAccessException) { return null; }
+          catch(InvalidDataException) { return null; }
+    }
+
+    static string Extract(string parent,Dictionary<string,ZipArchiveEntry> files) {
         VerifyParents(parent);
-        using(Stream embedded = Assembly.GetExecutingAssembly().GetManifestResourceStream("package.zip")) {
-            if(embedded == null) throw new InvalidDataException("缺少内嵌安装包。");
-            using(var archive = new ZipArchive(embedded,ZipArchiveMode.Read,false,Encoding.UTF8)) {
-                var files = CheckEntries(archive);
-                Directory.CreateDirectory(parent);
-                VerifyParents(parent);
-                string path = Under(parent, ".codex-usage-" + Guid.NewGuid().ToString("N"));
-                if(!CreateDirectory(path, IntPtr.Zero))
-                    throw new IOException("无法新建临时目录，请检查当前用户的写入权限。");
-                stage = path;
-                foreach(var kv in files) {
-                    string file = Under(stage,kv.Key);
-                    Directory.CreateDirectory(Path.GetDirectoryName(file));
-                    using(Stream source = kv.Value.Open())
-                    using(var output = new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
-                        source.CopyTo(output);
-                        if(output.Length != kv.Value.Length) throw new InvalidDataException("文件解压不完整。");
-                    }
+        Directory.CreateDirectory(parent);
+        VerifyParents(parent);
+        string stage = Under(parent,".codex-usage-" + Guid.NewGuid().ToString("N"));
+        if(!CreateDirectory(stage,IntPtr.Zero))
+            throw new IOException("无法新建临时目录，请检查当前用户的写入权限。");
+        foreach(var kv in files) {
+            string file = Under(stage,kv.Key);
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            using(Stream source = kv.Value.Open())
+            using(var output = new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+                source.CopyTo(output);
+                if(output.Length != kv.Value.Length) throw new InvalidDataException("文件解压不完整。");
+            }
+        }
+        return stage;
+    }
+
+    static void Move(string root,string from,string to) {
+        string prefix = Path.GetFullPath(root).TrimEnd('\\')+"\\";
+        foreach(string path in new[]{from,to})
+            if(!Path.GetFullPath(path).StartsWith(prefix,StringComparison.OrdinalIgnoreCase))
+                throw new IOException("目录超出预期的安装位置。");
+        // The widget's workers may need a moment to release files after WM_CLOSE.
+        for(int i=0;;i++) {
+            VerifyParents(from);
+            VerifyParents(Path.GetDirectoryName(to));
+            if(Exists(to)) throw new IOException("目标已存在，已保留原有目录。");
+            try { Directory.Move(from,to); return; }
+            catch(IOException) { if(i>=20) throw; }
+            catch(UnauthorizedAccessException) { if(i>=20) throw; }
+            System.Threading.Thread.Sleep(150);
+        }
+    }
+
+    delegate bool WindowCallback(IntPtr hwnd,IntPtr extra);
+    [DllImport("user32.dll")] static extern bool EnumWindows(WindowCallback callback,IntPtr extra);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out int pid);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd,StringBuilder text,int max);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd,int msg,IntPtr wParam,IntPtr lParam);
+    static bool WidgetWindow(IntPtr hwnd,int pid) {
+        int owner;
+        GetWindowThreadProcessId(hwnd,out owner);
+        if(owner!=pid) return false;
+        var caption = new StringBuilder(128);
+        return GetWindowText(hwnd,caption,caption.Capacity)>0 && caption.ToString()=="Codex 用量挂件";
+    }
+    static bool Matches(Process p,string exe) {
+        try {
+            return !p.HasExited && Same(p.MainModule.FileName,exe);
+        } catch(System.ComponentModel.Win32Exception) { return false; }
+          catch(InvalidOperationException) { return false; }
+    }
+    static Process Running(string exe,int pid) {
+        if(pid>0) {
+            Process p;
+            try { p = Process.GetProcessById(pid); }
+            catch(ArgumentException) { return null; }
+            if(Matches(p,exe)) return p;
+            p.Dispose();
+            return null;
+        }
+        foreach(var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe))) {
+            if(Matches(p,exe)) return p;
+            p.Dispose();
+        }
+        return null;
+    }
+    static void CloseWidget(Process p,string exe) {
+        IntPtr window=IntPtr.Zero;
+        EnumWindows(delegate(IntPtr hwnd,IntPtr arg) {
+            if(!WidgetWindow(hwnd,p.Id)) return true;
+            window=hwnd;
+            return false;
+        },IntPtr.Zero);
+        if(window==IntPtr.Zero || !Matches(p,exe) || !WidgetWindow(window,p.Id) ||
+           !PostMessage(window,0x10,IntPtr.Zero,IntPtr.Zero) || !p.WaitForExit(10000))
+            throw new IOException("未能正常关闭原挂件。请先从挂件菜单退出，再运行安装器。");
+    }
+    static string DefaultHome {
+        get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex"); }
+    }
+    static void StartWidget(string folder,string home,bool preflight,bool waitForStartup) {
+        string exe=Under(folder,Exe);
+        var start=new ProcessStartInfo(exe,preflight ? "--self-test" : "") {
+            UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(exe)
+        };
+        string standalone=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                                       "CodexUsageWidget","standalone");
+        if(Same(home,DefaultHome) || Same(home,standalone)) start.EnvironmentVariables.Remove("CODEX_HOME");
+        else start.EnvironmentVariables["CODEX_HOME"]=home;
+        using(Process p=Process.Start(start)) {
+            if(p==null) throw new IOException("无法启动挂件。");
+            if(preflight) {
+                if(!p.WaitForExit(30000) || p.ExitCode!=0)
+                    throw new IOException("新挂件自检未通过，原安装保持不变。");
+            } else if(waitForStartup && p.WaitForExit(1500)) {
+                throw new IOException("新挂件未能保持运行。");
+            }
+        }
+    }
+    static int Upgrade(string home,string target,int pid,Version old,Version next,
+                       Dictionary<string,ZipArchiveEntry> files,out string message) {
+        message="";
+        string exe=Under(target,Exe);
+        using(var running=Running(exe,pid)) {
+            if(pid>0 && running==null) return 7;
+            string archive=Under(home,"token-usage-backups");
+            VerifyParents(archive);
+            // Staging and retained backups are outside skills, so Codex cannot discover a duplicate.
+            string stage=Extract(home,files);
+            if(Installed(stage)!=next) throw new InvalidDataException("新版本内容与版本标记不一致。");
+            StartWidget(stage,home,true,false);
+            Directory.CreateDirectory(archive);
+            VerifyParents(archive);
+            string tag=DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N").Substring(0,8);
+            string backup=Under(archive,"v"+old+"-"+tag);
+            string failed=Under(archive,"failed-v"+next+"-"+tag);
+            if(Exists(backup) || Exists(failed) || Installed(target)!=old)
+                throw new IOException("原安装在准备期间发生变化，本次未升级。");
+            // An in-app update may inherit the old widget's working directory.
+            Environment.CurrentDirectory=home;
+            bool stopped=false, saved=false, published=false;
+            try {
+                if(running!=null) {
+                    CloseWidget(running,exe);
+                    stopped=true;
+                }
+                Move(home,target,backup);
+                saved=true;
+                Move(home,stage,target);
+                published=true;
+                StartWidget(target,home,false,true);
+                message="已升级至 "+next+"。旧版完整备份保存在\n"+backup;
+                return 0;
+            } catch(Exception ex) {
+                if(!saved && !stopped) throw;
+                try {
+                    if(published) Move(home,target,failed);
+                    if(saved) Move(home,backup,target);
+                    if(stopped) StartWidget(target,home,false,true);
+                    message=ex.Message+"\n已恢复原目录"+(stopped?"并重新启动原挂件。":"。");
+                    return 8;
+                } catch(Exception restore) {
+                    message=ex.Message+"\n恢复未完成。"+restore.Message+
+                        "\n原版本所在位置\n"+(Exists(backup)?backup:target);
+                    return 9;
                 }
             }
         }
-        // A single rename within the verified parent publishes all files at once.
-        if(!String.Equals(parent, Path.GetDirectoryName(stage), StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("临时目录不在目标目录旁。");
-        VerifyParents(parent);
-        if(Exists(target)) return 2;
-        Directory.Move(stage, target);
-        stage = null;
-        return 0;
     }
 
     static void Launch(string exe,string args) {
@@ -132,48 +300,93 @@ internal static class Setup {
         })) { }
     }
 
+    static int RunInstall(string target,int pid,bool testing,out string message) {
+        message="";
+        bool present=Exists(target);
+        if(testing && present || pid>0 && !present) return 2;
+        Version old=present ? Installed(target) : null;
+        if(present && old==null) {
+            message="目标目录不是可识别的用量挂件，已保留原有文件。";
+            return 2;
+        }
+        using(Stream embedded=Assembly.GetExecutingAssembly().GetManifestResourceStream("package.zip")) {
+            if(embedded==null) throw new InvalidDataException("缺少内嵌安装包。");
+            using(var archive=new ZipArchive(embedded,ZipArchiveMode.Read,false,Encoding.UTF8)) {
+                var files=CheckEntries(archive);
+                Version next=PayloadVersion(files);
+                string parent=Path.GetDirectoryName(target);
+                if(!present) {
+                    string stage=Extract(parent,files);
+                    if(Installed(stage)!=next) throw new InvalidDataException("无法校验解压后的内容。");
+                    if(Exists(target)) return 2;
+                    Move(parent,stage,target);
+                    return 0;
+                }
+                if(next<=old) {
+                    message="当前版本 "+old+"，安装包版本 "+next+"。\n只允许升级到更高版本，已保留原安装。";
+                    return 2;
+                }
+                if(pid==0) {
+                    using(var form=new Result(target,6,"从 "+old+" 升级至 "+next+"。将自动备份原目录，\n保留已有的登录启动设置和历史缓存。"))
+                        if(form.ShowDialog()!=DialogResult.OK) return 6;
+                }
+                string home=Path.GetDirectoryName(parent);
+                bool first;
+                using(var guard=new System.Threading.Mutex(false,@"Local\CodexUsageWidget.Setup",out first)) {
+                    if(!first) throw new IOException("另一个升级任务正在运行。");
+                    return Upgrade(home,target,pid,old,next,files,out message);
+                }
+            }
+        }
+    }
+
     [STAThread]
     static int Main(string[] args) {
-        bool testing = args.Length > 0;
-        if(testing && (args.Length != 2 || args[0] != "--test-install")) return 3;
+        int pid=0;
+        bool testing=args.Length==2 && args[0]=="--test-install";
+        if(!testing && args.Length!=0 && (args.Length!=2 || args[0]!="--update" ||
+            !Int32.TryParse(args[1],out pid) || pid<=0)) return 3;
         if(!testing) {
             try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch(EntryPointNotFoundException) { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
         }
-        string target = null, stage = null, explanation = "";
-        int code = 3;
+        string target="", message="";
+        int code=3;
         try {
-            string home = Environment.GetEnvironmentVariable("CODEX_HOME");
-            if(String.IsNullOrWhiteSpace(home))
-                home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
-            target = Destination(testing ? args[1] : Path.Combine(home,"skills","token-usage"));
-            code = 4;
-            code = Install(target, out stage);
-            if(code == 0 && !testing) {
-                code = 5;
-                Launch(Path.Combine(target,Exe),"");
-                code = 0;
+            string home=Environment.GetEnvironmentVariable("CODEX_HOME");
+            if(String.IsNullOrWhiteSpace(home)) home=DefaultHome;
+            target=Destination(testing?args[1]:Path.Combine(home,"skills","token-usage"));
+            code=4;
+            code=RunInstall(target,pid,testing,out message);
+            if(code==0 && !testing && message=="") {
+                code=5;
+                StartWidget(target,Path.GetDirectoryName(Path.GetDirectoryName(target)),false,false);
+                code=0;
             }
         } catch(Exception ex) {
-            explanation = code == 3 ? "请使用有效的本机绝对路径。" : ex.Message;
+            message=code==3?"请使用有效的本机绝对路径。":ex.Message;
         }
-        if(testing) return code;
-        if(code == 3 || code == 4) {
-            if(stage != null) explanation += "\n临时文件保留在\n" + stage;
-            MessageBox.Show(explanation,"安装未完成",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+#if !SETUP_TEST
+        // Before WM_CLOSE, the active widget reports failures itself. Afterwards this process must do it.
+        if(testing || code==6 || (pid>0 && code!=8 && code!=9)) return code;
+        if(code==3 || code==4 || code==8 || code==9) {
+            MessageBox.Show(message,"安装未完成",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        } else if(code==0 && message!="") {
+            MessageBox.Show(message,"升级完成",MessageBoxButtons.OK,MessageBoxIcon.Information);
         } else {
-            using(var form = new Result(target,code)) Application.Run(form);
+            using(var form=new Result(target,code,message)) Application.Run(form);
         }
+#endif
         return code;
     }
 
     sealed class Result : Form {
         readonly string folder;
         readonly CheckBox startup;
-        public Result(string directory,int code) {
+        public Result(string directory,int code,string message) {
             folder = directory;
-            bool installed = code == 0;
+            bool installed = code == 0, upgrading = code == 6;
             Color clay = Color.FromArgb(169,70,39);
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96,96);
@@ -187,10 +400,10 @@ internal static class Setup {
             ForeColor = Color.FromArgb(45,41,37);
             MaximizeBox = MinimizeBox = ShowIcon = false;
             AddText("CODEX    /    TOKEN USAGE",24,24,9,true,clay);
-            AddText(installed ? "用量挂件已安装" : code == 2 ? "安装目录已存在" : "安装完成，挂件未能启动",
+            AddText(installed ? "用量挂件已安装" : upgrading ? "升级用量挂件" : code == 2 ? "保留当前安装" : "安装完成，挂件未能启动",
                     56,46,19,true,ForeColor);
             AddText(installed ? "切回 Codex，在右下角悬停查看明细，单击即可固定。\n在新对话中输入 $token-usage 可查看用量看板。" :
-                code == 2 ? "已保留原有文件。升级前请先退出挂件，备份并移走旧目录，\n然后重新运行安装器。" :
+                upgrading || code == 2 ? message :
                 "请在安装目录中打开 widget 文件夹，\n手动运行 CodexUsageWidget.exe。",
                 112,58,10,false,ForeColor);
             var path = AddText(directory,176,28,9,false,Color.FromArgb(101,94,88));
@@ -205,10 +418,11 @@ internal static class Setup {
                 catch(Exception ex) { MessageBox.Show(this,ex.Message,"无法打开目录"); }
             };
             Controls.Add(open);
-            var finish = new Button { Text = "完成", FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(342,258,116,40),
+            var finish = new Button { Text = upgrading ? "一键升级" : "完成", FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(342,258,116,40),
                                       BackColor = clay, ForeColor = Color.White };
             finish.FlatAppearance.BorderSize = 0;
             finish.Click += delegate {
+                if(upgrading) { DialogResult=DialogResult.OK; return; }
                 if(installed && startup.Checked) {
                     try { AddStartup(Path.Combine(folder,Exe)); }
                     catch(Exception ex) {
@@ -220,7 +434,14 @@ internal static class Setup {
                 Close();
             };
             Controls.Add(finish);
-            AcceptButton = finish;
+            if(!upgrading) AcceptButton = finish;
+            else {
+                var cancel = new Button {Text="取消", Bounds=new Rectangle(236,258,92,40),
+                                         FlatStyle=FlatStyle.Flat, DialogResult=DialogResult.Cancel};
+                cancel.FlatAppearance.BorderSize=0;
+                Controls.Add(cancel);
+                CancelButton=cancel;
+            }
             ResumeLayout(false);
             PerformLayout();
         }

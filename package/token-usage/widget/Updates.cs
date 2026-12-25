@@ -1,0 +1,182 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Web.Script.Serialization;
+
+internal sealed class UpdateInfo {
+    public string version {get;set;}
+    public string sha256 {get;set;}
+    public int bytes {get;set;}
+    internal string FileName {get{return "Codex-Meter-v"+version+"-win-x64.exe";}}
+    internal static Version ParseVersion(string s) {
+        if(s==null||!Regex.IsMatch(s,@"\A(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z"))
+            throw new InvalidDataException("version");
+        return new Version(s);
+    }
+    internal static UpdateInfo Parse(string json) {
+        if(String.IsNullOrWhiteSpace(json)||json.Length>4096)throw new InvalidDataException();
+        var info=new JavaScriptSerializer{MaxJsonLength=4096,RecursionLimit=4}.Deserialize<UpdateInfo>(json);
+        if(info==null||info.bytes<1024||info.bytes>64*1024*1024||
+           !Regex.IsMatch(info.sha256??"", @"\A[a-f0-9]{64}\z"))throw new InvalidDataException();
+        ParseVersion(info.version);
+        return info;
+    }
+    internal bool NewerThan(string local){return ParseVersion(version)>ParseVersion(local);}
+    internal bool Matches(Stream s){
+        if(s.Length!=bytes)return false;
+        s.Position=0;
+        using(var h=SHA256.Create())
+            return BitConverter.ToString(h.ComputeHash(s)).Replace("-","").ToLowerInvariant()==sha256;
+    }
+}
+
+// The feed supplies version, length and digest only. Both paths and filenames
+// are fixed by this client. Never execute an address or a command from JSON.
+internal sealed class UpdateAgent {
+    internal const string Primary="https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/";
+    internal const string Mirror="https://linyaopeng16-beep.github.io/codex-usage-widget/";
+    internal static readonly string Local=ReadVersion();
+    internal static string ReadVersion(){
+        string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","VERSION");
+        try{
+            string s=File.ReadAllText(path).Trim();
+            UpdateInfo.ParseVersion(s);
+            return s;
+        }catch(Exception){return null;}
+    }
+
+    internal sealed class State {
+        internal readonly string Label, Version;
+        internal readonly bool Busy;
+        internal State(string label,string version=null,bool busy=false){Label=label;Version=version;Busy=busy;}
+    }
+    static readonly State Idle=new State("检查更新");
+    volatile State state=Idle;
+    volatile bool disposed;
+    int running;
+    long next=10000,clearAfter;
+    UpdateInfo offer;
+    internal State Current {get{return state;}}
+    internal void Stop(){disposed=true;}
+
+    static void Fetch(string uri,Stream output,int cap,bool installer,Action<int> progress) {
+        if((ServicePointManager.SecurityProtocol & SecurityProtocolType.Tls12)==0 &&
+           (int)ServicePointManager.SecurityProtocol!=0)ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
+        var req=(HttpWebRequest)WebRequest.Create(uri);
+        req.Method="GET";
+        req.UserAgent="CodexMeter-Windows";
+        req.AllowAutoRedirect=false;
+        req.UseDefaultCredentials=false;
+        req.Timeout=installer?20000:6500;
+        req.ReadWriteTimeout=installer?15000:6500;
+        req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
+        using(var response=(HttpWebResponse)req.GetResponse()) {
+            if(response.StatusCode!=HttpStatusCode.OK || response.ContentLength>cap ||
+               (installer&&response.ContentLength>=0&&response.ContentLength!=cap))throw new InvalidDataException();
+            using(var input=response.GetResponseStream()) {
+                byte[] buf=new byte[installer?65536:4096];
+                int n,total=0,last=-1;
+                var clock=Stopwatch.StartNew();
+                while((n=input.Read(buf,0,buf.Length))>0){
+                    total+=n;
+                    if(total>cap||clock.ElapsedMilliseconds>(installer?120000:12000))throw new InvalidDataException();
+                    output.Write(buf,0,n);
+                    int percent=(int)(total*100L/cap);
+                    if(progress!=null&&last!=percent){progress(percent);last=percent;}
+                }
+            }
+        }
+    }
+    internal static UpdateInfo Check(){
+        foreach(string host in new[]{Primary,Mirror}){
+            try{
+                using(var s=new MemoryStream()){
+                    Fetch(host+"latest.json",s,4096,false,null);
+                    return UpdateInfo.Parse(Encoding.UTF8.GetString(s.ToArray()));
+                }
+            }catch(WebException){}catch(IOException){}
+        }
+        throw new IOException("Update service unavailable");
+    }
+
+    // Called from the existing window timer only. Network and disk work never run on that thread.
+    internal void Poll(long now,bool manual,bool install) {
+        if(disposed||Volatile.Read(ref running)!=0||Local==null)return;
+        if(!manual&&!install){
+            if(clearAfter==0 && state!=Idle && !state.Busy && state.Version==null)clearAfter=now+5000;
+            if(clearAfter>0&&now>=clearAfter){state=Idle;clearAfter=0;}
+            if(now<next)return;
+        }
+        if(install && offer==null)return;
+        if(Interlocked.CompareExchange(ref running,1,0)!=0)return;
+        clearAfter=0;
+        next=now+6*60*60*1000;
+        var prior=offer;
+        if(install)state=new State("下载中 0%",prior.version,true);
+        else if(manual)state=new State("检查中…",null,true);
+        ThreadPool.QueueUserWorkItem(delegate {
+            try{
+                if(install){
+                    Install(prior);
+                }else{
+                    var feed=Check();
+                    offer=feed.NewerThan(Local)?feed:null;
+                    state=offer!=null?new State("一键升级",offer.version):manual?new State("已是最新"):Idle;
+                }
+            }catch(Exception){
+                state=prior!=null?new State(install?"升级失败 · 重试":"一键升级",prior.version)
+                        :manual?new State("检查失败"):Idle;
+            }finally{Interlocked.Exchange(ref running,0);}
+        });
+    }
+
+    void Install(UpdateInfo info) {
+        if(!info.NewerThan(Local))throw new InvalidDataException();
+        string dir=Path.Combine(Path.GetTempPath(),"CodexMeter-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        string file=Path.Combine(dir,info.FileName);
+        var target=new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory).Parent;
+        if(target==null||target.Parent==null||target.Parent.Parent==null||
+           !String.Equals(target.Name,"token-usage",StringComparison.OrdinalIgnoreCase)||
+           !String.Equals(target.Parent.Name,"skills",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
+        Process child=null;
+        try{
+            using(var s=new FileStream(file,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None)){
+                foreach(string host in new[]{Primary,Mirror}){
+                    s.SetLength(0);s.Position=0;
+                    try{
+                        Fetch(host+info.FileName,s,info.bytes,true,delegate(int n){
+                            if(disposed)throw new OperationCanceledException();
+                            state=new State("下载中 "+n+"%",info.version,true);
+                        });
+                        break;
+                    }catch(WebException){if(host==Mirror)throw;}
+                }
+                s.Flush();
+            }
+            state=new State("正在校验",info.version,true);
+            using(var s=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read)){
+                if(!info.Matches(s)||disposed)throw new InvalidDataException();
+                var start=new ProcessStartInfo(file,"--update "+Process.GetCurrentProcess().Id);
+                start.WorkingDirectory=dir;
+                start.UseShellExecute=false;
+                start.EnvironmentVariables["CODEX_HOME"]=target.Parent.Parent.FullName;
+                state=new State("升级中…",info.version,true);
+                child=Process.Start(start);
+            }
+            // The installer asks this window to close only after offline preflight.
+            // If we are still here when it finishes, keep the old widget working.
+            if(child==null)throw new IOException();
+            child.WaitForExit();
+            if(!disposed)throw new IOException();
+        }finally{
+            if(child!=null)child.Dispose();
+            try{File.Delete(file);Directory.Delete(dir,false);}catch(Exception){}
+        }
+    }
+}

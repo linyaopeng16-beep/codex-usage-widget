@@ -155,6 +155,7 @@ internal sealed class MeterContext : ApplicationContext {
     private History renderedHistory;
     private IntPtr host;
     private bool shown, busy, details;
+    readonly UpdateAgent updates=new UpdateAgent();
     private long next, lastScan=-60000;
     private int lastRevision;
     public MeterContext(){
@@ -179,6 +180,12 @@ internal sealed class MeterContext : ApplicationContext {
             if(!Desktop.Host(fg,out pid,out area,out scale)){Conceal();return;}
             if(fg!=host){host=fg;anchor.Reset();next=0;}
             long now=clock.ElapsedMilliseconds;
+            updates.Poll(now,anchor.WantsUpdate,anchor.InstallRequested);
+            anchor.WantsUpdate=anchor.InstallRequested=false;
+            var status=updates.Current;
+            if(anchor.UpdateStatus!=status){
+                anchor.Cancel();anchor.UpdateStatus=status;anchor.Revision++;
+            }
             var prior=anchor.Location;
             anchor.Update(area,scale,Desktop.Mouse,now,anchor.Pinned && Bubble.ButtonDown);
             bool opening=anchor.SessionVisible&&!details;
@@ -220,7 +227,7 @@ internal sealed class MeterContext : ApplicationContext {
     private bool wasLoaded;
     protected override void Dispose(bool disposing) {
         if(disposing){
-            timer.Stop();timer.Dispose();bubble.Dispose();reader.Dispose();history.Dispose();
+            updates.Stop();timer.Stop();timer.Dispose();bubble.Dispose();reader.Dispose();history.Dispose();
             visible.Dispose();ready.Dispose();loaded.Dispose();
         }
         base.Dispose(disposing);
@@ -229,14 +236,29 @@ internal sealed class MeterContext : ApplicationContext {
 
 internal static class Program {
     [STAThread]
-    static void Main() {
+    static int Main(string[] args) {
+        if(args.Length!=0){
+            if(args.Length!=1||args[0]!="--self-test")return 3;
+            try{
+                if(UpdateAgent.Local==null)return 4;
+                var dir=AppDomain.CurrentDomain.BaseDirectory;
+                var python=Path.GetFullPath(Path.Combine(dir,"..","runtime","python.exe"));
+                var psi=new ProcessStartInfo(python,"-I -B -X utf8 -c \"import sys,sqlite3,compression.zstd;sys.path.insert(0,'.');import meter_server,history;assert history.dash.tu.load_pricing_catalog(env={})\"");
+                psi.UseShellExecute=false;psi.WorkingDirectory=dir;psi.CreateNoWindow=true;
+                using(var worker=Process.Start(psi)){
+                    if(!worker.WaitForExit(10000)||worker.ExitCode!=0)return 4;
+                }
+                return 0;
+            }catch(Exception){return 4;}
+        }
         bool created;
         using(var singleton=new Mutex(true,@"Local\CodexUsageWidget.Mutex",out created)) {
-            if(!created)return;
+            if(!created)return 0;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             using(var context=new MeterContext())Application.Run(context);
             singleton.ReleaseMutex();
+            return 0;
         }
     }
 }

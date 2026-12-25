@@ -1,6 +1,8 @@
 ﻿param([string]$RuntimeZip)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+$version = [IO.File]::ReadAllText((Join-Path $root 'VERSION')).Trim()
+if ($version -notmatch '\A(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z') { throw 'Use a three-part release version' }
 $src = Join-Path $root 'package\token-usage'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (!(Test-Path -LiteralPath $compiler)) { throw 'Missing .NET Framework x64 compiler' }
@@ -19,6 +21,7 @@ $expected = '52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964'
 if ((Get-FileHash -LiteralPath $RuntimeZip -Algorithm SHA256).Hash -ne $expected) { throw 'Unexpected runtime SHA256' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $RuntimeZip).Path,(Join-Path $payload 'runtime'))
+[IO.File]::WriteAllText((Join-Path $payload 'VERSION'),$version,[Text.Encoding]::ASCII)
 foreach ($item in @('SKILL.md','agents\openai.yaml','ui\panel.html','scripts\rates.json',
         'scripts\usage_core.py','scripts\dashboard.py','scripts\rollout_reader.py',
         'widget\meter_server.py','widget\meter_route.py','widget\meter_data.py','widget\history.py')) {
@@ -33,7 +36,7 @@ Push-Location -LiteralPath (Join-Path $src 'widget')
 try {
     $widget = Join-Path $payload 'widget\CodexUsageWidget.exe'
     $flags = $common + @('/win32manifest:app.manifest','/reference:System.Web.Extensions.dll',
-        'Design.cs','Desktop.cs','Program.cs','Statistics.cs')
+        'Design.cs','Desktop.cs','Program.cs','Statistics.cs','Updates.cs')
     & $compiler /target:winexe "/out:$widget" @flags
     if ($LASTEXITCODE) { throw 'Widget compilation failed' }
     $test = Join-Path $work 'VerifyLayout.exe'
@@ -41,11 +44,16 @@ try {
     if ($LASTEXITCODE) { throw 'Test compilation failed' }
     & $test --layout
     if ($LASTEXITCODE) { throw 'Navigation or currency tests failed' }
+    $checks = Join-Path $work 'TestUpdates.exe'
+    & $compiler @common /target:exe /main:TestUpdates "/out:$checks" /reference:System.Web.Extensions.dll Updates.cs TestUpdates.cs
+    if ($LASTEXITCODE) { throw 'Update tests did not compile' }
+    & $checks
+    if ($LASTEXITCODE) { throw 'Update tests failed' }
 } finally { Pop-Location }
 
 $zip = Join-Path $work 'payload.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($payload,$zip,[IO.Compression.CompressionLevel]::Optimal,$false)
-$name = 'Codex-Meter-v1.1.0-win-x64.exe'
+$name = "Codex-Meter-v$version-win-x64.exe"
 $installer = Join-Path $work $name
 $setup = Join-Path $root 'setup\Setup.cs'
 & $compiler @common /target:winexe /reference:System.IO.Compression.dll "/out:$installer" "/resource:$zip,package.zip" $setup
@@ -54,4 +62,6 @@ if ($LASTEXITCODE) { throw 'Installer compilation failed' }
 $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::Copy($installer,(Join-Path $dist $name),$true)
 [IO.File]::WriteAllText((Join-Path $dist 'SHA256.txt'),"$hash  $name"+[Environment]::NewLine,[Text.Encoding]::ASCII)
+$manifest = [ordered]@{version=$version;sha256=$hash;bytes=(Get-Item -LiteralPath $installer).Length}
+[IO.File]::WriteAllText((Join-Path $dist 'latest.json'),($manifest | ConvertTo-Json -Compress),[Text.Encoding]::ASCII)
 Write-Output ("Verified {0} bytes, SHA256 {1}" -f (Get-Item -LiteralPath $installer).Length,$hash)

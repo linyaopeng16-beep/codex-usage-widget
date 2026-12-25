@@ -155,6 +155,7 @@ internal static partial class Design {
             p.StartCap=p.EndCap=LineCap.Round;
             g.DrawArc(p,9,6.5f,13,13,-90,d.Fraction.HasValue?Math.Max(4,(float)d.Fraction.Value*360):65);
         }
+        if(a.HasOffer)Round(g,55,1,7,7,3.5f,Blue,C(0x202023));
         T(g,d.ok?Percent(d.Fraction):"···",26,13,32,13.5f,ac,1,Latin);
     }
     static string Compact(double n) {
@@ -191,7 +192,7 @@ internal static partial class Design {
         Rule(g,14,141,240);
     }
     static void Peek(Graphics g,Reading d,Anchor a) {
-        Round(g,1,1,Anchor.PeekW-2,Anchor.PeekH-2,12,Base,C(0x343437));
+        Round(g,1,1,Anchor.PeekW-2,a.DetailHeight-2,12,Base,C(0x343437));
         Context(g,d);
         T(g,d.source=="recent"?"最近活跃会话":"会话统计",14,162,108,12.5f,Dim);
         string status=d.state=="empty"?"此对话暂无用量记录":
@@ -213,8 +214,20 @@ internal static partial class Design {
         Field(g,14,395,"缓存写入",d.ok?Tok(d.write):"—");
         Field(g,138,395,"输出",d.ok?Tok(d.output):"—");
         Rule(g,14,435,240);
-        T(g,"用量与热力图  ›",14,455,155,12.2f,a.Hot==Anchor.Link?Ink:Dim);
-        T(g,"退出挂件",171,455,83,12.2f,a.Hot==Anchor.Quit?C(0xFF9585):Quiet,2);
+        var u=a.UpdateStatus;
+        bool over=a.Hot==Anchor.UpdateId;
+        int foot=a.DetailHeight-19;
+        if(a.HasOffer){
+            T(g,"新版本  v"+u.Version,14,455,124,12.4f,Ink);
+            Round(g,141,442,113,25,7,over?C(0x40587C):C(0x303F55));
+            T(g,u.Label,141,454,113,12.2f,over?Ink:Blue,1);
+            Rule(g,14,471,240);
+        }
+        T(g,"用量与热力图  ›",14,foot,93,12.2f,a.Hot==Anchor.Link?Ink:Dim);
+        string version="v"+UpdateAgent.Local;
+        string label=a.HasOffer?version:over&&u.Label=="检查更新"?version:u.Label;
+        T(g,label,107,foot,79,12.2f,a.HasOffer?Quiet:over?Ink:Blue,1);
+        T(g,"退出挂件",187,foot,67,12.2f,a.Hot==Anchor.Quit?C(0xFF9585):Quiet,2);
     }
     internal static Bitmap Render(Anchor a,Reading d,History hist,bool refreshing,bool failed=false){
         var image=new Bitmap(a.Size.Width,a.Size.Height,PixelFormat.Format32bppPArgb);

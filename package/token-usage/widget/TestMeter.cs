@@ -19,6 +19,8 @@ internal static class TestMeter {
     static Point Hit(Anchor a,int id){
         if(id==Anchor.BadgeId)return Center(a.Badge);
         Point p=Center(id>=Anchor.Cell?a.Tile(id-Anchor.Cell):Anchor.Button(id));
+        if(id==Anchor.UpdateId)p=Center(a.UpdateButton);
+        if(a.HasOffer&&(id==Anchor.Link||id==Anchor.Quit))p.Y+=36;
         return new Point(a.Panel.Left+(int)(p.X*a.Scale),a.Panel.Top+(int)(p.Y*a.Scale));
     }
     static void Click(Anchor a,int id){
@@ -88,6 +90,19 @@ internal static class TestMeter {
         a.Update(r,s,Center(a.Badge),4600,false);a.Update(r,s,Center(a.Badge),5080,false);
         Check(a.Mode==View.Peek&&!a.Pinned,"hover after unpin");
         Click(a,Anchor.BadgeId);a.Update(r,s,Center(a.Badge),5090,false);
+        Click(a,Anchor.UpdateId);
+        Check(a.WantsUpdate&&!a.InstallRequested&&a.Pinned,"manual check");
+        a.WantsUpdate=false;
+        a.UpdateStatus=new UpdateAgent.State("一键升级","1.3.0");
+        a.Update(r,s,away,5110,false);
+        Check(r.Contains(a.Panel),"update panel bounds");
+        Click(a,Anchor.UpdateId);
+        Check(a.WantsUpdate&&a.InstallRequested,"click to install");
+        a.UpdateStatus=new UpdateAgent.State("正在校验","1.3.0",true);
+        Check(a.Hit(Hit(a,Anchor.UpdateId))==0,"busy update disabled");
+        Click(a,Anchor.Link);a.Update(r,s,away,5140,false);
+        Click(a,Anchor.Back);a.Update(r,s,away,5170,false);
+        Check(a.SessionVisible&&a.HasOffer,"updates survive history");
         Click(a,Anchor.Quit);Check(a.Quitting,"exit from pinned details");
     }
     static void Save(string name,Anchor a,Reading d,History h) {

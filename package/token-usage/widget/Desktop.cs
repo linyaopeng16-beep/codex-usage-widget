@@ -100,7 +100,7 @@ internal enum View { Closed, Peek, Session, History }
 
 internal sealed class Anchor {
     internal const int BadgeId=1, Link=2, Quit=3, Close=4, Overview=5, Models=6, All=7, Month=8, Week=9,
-                       Refresh=10, Prev=11, Next=12, Back=13, Cell=100;
+                       Refresh=10, Prev=11, Next=12, Back=13, UpdateId=14, Cell=100;
     internal const int BadgeW=65,BadgeH=26,PeekW=268,PeekH=474,Width=480,Height=310,Gap=7,PageSize=6;
     internal Rectangle Badge, Panel;
     internal float Scale;
@@ -108,7 +108,11 @@ internal sealed class Anchor {
     internal bool Pinned {get{return Mode==View.Session||Mode==View.History;}}
     internal bool SessionVisible {get{return Mode==View.Peek||Mode==View.Session;}}
     internal int Hot, Revision, Page, ModelCount;
-    internal bool ModelTab;
+    internal bool ModelTab, WantsUpdate, InstallRequested;
+    internal UpdateAgent.State UpdateStatus=new UpdateAgent.State("检查更新");
+    internal bool HasOffer {get{return UpdateStatus.Version!=null;}}
+    internal int DetailHeight {get{return PeekH+(HasOffer?36:0);}}
+    internal Rectangle UpdateButton {get{return HasOffer?new Rectangle(140,440,117,30):Button(UpdateId);}}
     internal string Period="all";
     internal bool WantsRefresh, Quitting;
     private long enter=-1,leave=-1;
@@ -120,13 +124,14 @@ internal sealed class Anchor {
     internal int Columns {get{return Period=="all"?26:Period=="30"?30:24;}}
     internal int Rows {get{return Period=="30"?6:7;}}
     internal void Reset(){
-        enter=leave=-1;Mode=View.Closed;Hot=pressed=0;suppress=wasDown=false;Revision++;
+        enter=leave=-1;WantsUpdate=InstallRequested=false;Mode=View.Closed;Hot=pressed=0;suppress=wasDown=false;Revision++;
     }
     private void Collapse(){ Reset();suppress=true; }
     internal static Rectangle Button(int id) {
         switch(id) {
-            case Link:return new Rectangle(6,436,161,36);
-            case Quit:return new Rectangle(185,436,79,36);
+            case Link:return new Rectangle(6,436,100,36);
+            case UpdateId:return new Rectangle(107,436,79,36);
+            case Quit:return new Rectangle(187,436,77,36);
             case Close:return new Rectangle(446,7,26,26);
             case Back:return new Rectangle(7,7,86,26);
             case Refresh:return new Rectangle(194,7,26,26);
@@ -150,6 +155,8 @@ internal sealed class Anchor {
         if(Mode==View.Closed || !Panel.Contains(point) || Scale<=0)return 0;
         Point p=new Point((int)((point.X-Panel.Left)/Scale),(int)((point.Y-Panel.Top)/Scale));
         if(SessionVisible){
+            if(UpdateButton.Contains(p)&&!UpdateStatus.Busy)return UpdateId;
+            if(HasOffer)p.Y-=36;
             if(Button(Link).Contains(p))return Link;
             if(Button(Quit).Contains(p))return Quit;
             return 0;
@@ -178,6 +185,12 @@ internal sealed class Anchor {
                 Mode=View.History;ModelTab=false;Page=0;enter=leave=-1;wasDown=false;break;
             case Back:
                 Mode=View.Session;ModelTab=false;Page=0;enter=leave=-1;wasDown=false;break;
+            case UpdateId:
+                if(!UpdateStatus.Busy){
+                    InstallRequested=HasOffer;WantsUpdate=true;Mode=View.Session;
+                    enter=leave=-1;wasDown=false;
+                }
+                break;
             case Quit: Quitting=true; break;
             case Close: Collapse();return;
             case Overview:case Models:ModelTab=id==Models;Page=0;break;
@@ -190,7 +203,7 @@ internal sealed class Anchor {
         Hot=0;Revision++;
     }
     internal void Update(Rectangle area,float dpi,Point cursor,long now,bool down) {
-        float s=Math.Min(dpi,Math.Min((area.Width-20)/(float)Width,(area.Height-20)/(float)(Math.Max(Height,PeekH)+Gap+BadgeH)));
+        float s=Math.Min(dpi,Math.Min((area.Width-20)/(float)Width,(area.Height-20)/(float)(Math.Max(Height,DetailHeight)+Gap+BadgeH)));
         // Keep the badge anchored at the same position across both panels.
         int right=area.Right-Px(13,dpi),bottom=area.Bottom-Px(9,dpi);
         int w=Px(BadgeW,s),h=Px(BadgeH,s);
@@ -202,7 +215,7 @@ internal sealed class Anchor {
                 if(now-enter>=175){Mode=View.Peek;Revision++;}
             }else enter=-1;
         }
-        int pw=Px(Mode==View.History?Width:PeekW,s),ph=Px(Mode==View.History?Height:PeekH,s);
+        int pw=Px(Mode==View.History?Width:PeekW,s),ph=Px(Mode==View.History?Height:DetailHeight,s);
         Panel=new Rectangle(right-pw,Badge.Top-Px(Gap,s)-ph,pw,ph);
         bool inside=Badge.Contains(cursor)||Panel.Contains(cursor);
         if(Mode==View.Peek){

@@ -21,6 +21,11 @@ try {
     foreach ($item in 'runtime\LICENSE.txt','widget\CodexUsageWidget.exe','agents\openai.yaml','INSTALL.md') {
         if (!(Test-Path -LiteralPath (Join-Path $target $item) -PathType Leaf)) { throw "Missing $item" }
     }
+    $self = Start-Process -FilePath (Join-Path $target 'widget\CodexUsageWidget.exe') -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
+    if ($self.ExitCode -ne 0) { throw 'Installed runtime self-test failed' }
+    $installedVersion = [IO.File]::ReadAllText((Join-Path $target 'VERSION')).Trim()
+    $wantedVersion = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'VERSION')).Trim()
+    if ($installedVersion -ne $wantedVersion) { throw 'Packaged version mismatch' }
     $python = Join-Path $target 'runtime\python.exe'
     $opt = @('-I','-B','-X','utf8')
     foreach ($suite in 'scripts','widget') {
