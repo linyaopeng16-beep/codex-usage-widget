@@ -33,17 +33,17 @@ for(let i=0;i<46;i++){
 const art=$('#art'), image=$('#preview'), targets=$('#targets'), caption=$('#caption');
 let period='all', panel='session';
 for (const key of ['all','models','7','30','models7','models30','badge']){
- const img=new Image();img.src='img/'+key+'.png?v=1.1.0';
+ const img=new Image();img.src='img/'+key+'.png?v=1.2.0';
 }
 function show(next,filter){
  if(filter)period=filter;
  panel=next;
- const session=next==='session', closed=next==='badge', models=next==='models';
+ const offer=next==='offer', session=next==='session'||offer, closed=next==='badge', models=next==='models';
  const file=(session||closed)?next:models?'models'+(period==='all'?'':period):period;
  const name=session?'会话明细':closed?'已收起，点击百分比重新打开':(period==='all'?'全部':'近 '+period+' 天')+(models?'模型统计':'热力图');
- const [w,h]=session?[268,507]:closed?[65,26]:[480,343];
+ const [w,h]=offer?[268,543]:session?[268,507]:closed?[65,26]:[480,343];
  image.width=w*2;image.height=h*2;
- image.src='img/'+file+'.png?v=1.1.0';
+ image.src='img/'+file+'.png?v=1.2.0';
  image.alt='Codex Meter 示例 · '+name;
  art.className='art'+(closed?' collapsed':session?'':' layout');
  targets.replaceChildren();
@@ -53,8 +53,14 @@ function show(next,filter){
   button.title=label;button.setAttribute('aria-label',label);button.onclick=fn;targets.append(button);
  }
  if(session){
-  action('打开用量与热力图',5,435,152,37,()=>show('all'));
-  action('关闭示例面板',182,435,81,37,()=>show('badge'));
+  const foot=offer?471:435;
+  action('打开用量与热力图',6,foot,100,36,()=>show('all'));
+  if(offer){
+   action('模拟一键升级',140,440,117,30,()=>{show('session');caption.textContent='演示结束 · 未下载或安装任何文件';});
+  }else{
+   action('模拟检查更新',107,foot,79,36,()=>show('offer'));
+  }
+  action('关闭示例面板',187,foot,77,36,()=>show('badge'));
  }else if(!closed){
   action('返回明细',7,7,86,26,()=>show('session'));
   action('概览',99,7,44,26,()=>show('all'));
@@ -66,8 +72,8 @@ function show(next,filter){
   action('关闭示例面板',445,6,29,28,()=>show('badge'));
  }
  action(closed?'打开明细':'收起演示挂件',w-65,h-26,65,26,()=>show(closed?'session':'badge'));
- caption.textContent='示例数据 · '+(closed?'点击百分比重新打开':session?'点击切换预览':'可在面板内切换统计周期');
- document.querySelectorAll('[data-panel]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.panel===next)));
+ caption.textContent=offer?'升级演示 · 版本号为示例，点击不会安装':'示例数据 · '+(closed?'点击百分比重新打开':session?'点击切换预览':'可在面板内切换统计周期');
+ document.querySelectorAll('[data-panel]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.panel===(offer?'session':next))));
 }
 document.querySelectorAll('[data-panel]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.panel)));
 show('session');

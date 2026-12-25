@@ -9,7 +9,7 @@
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <script>try{document.documentElement.dataset.mode=localStorage.getItem('meter-theme')||'light'}catch(e){}</script>
-<script defer src="app.js?v=1.1.0"></script>
+<script defer src="app.js?v=1.2.0"></script>
 </head>
 <body>
 <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
@@ -30,20 +30,20 @@
 <main>
 <section class="hero"><div class="wrap intro">
   <div class="copy">
-    <div class="eyebrow"><span class="windows" aria-hidden="true"></span> WINDOWS 10 / 11 <span class="divider"></span> x64 <span class="edition">v1.1.0</span></div>
+    <div class="eyebrow"><span class="windows" aria-hidden="true"></span> WINDOWS 10 / 11 <span class="divider"></span> x64 <span class="edition">v1.2.0</span></div>
     <h1>这次对话，<br>用了多少 <em>Token</em><span>？</span></h1>
-    <p>在 Codex 桌面版右下角，随时查看用量。<br class="wide">悬停看明细，单击固定。内置运行环境，双击安装。</p>
+    <p>在 Codex 桌面版右下角，随时查看用量。<br class="wide">悬停看明细，单击固定。双击安装，有新版时一键升级。</p>
     <div class="cta">
-      <a class="primary" href="Codex-Meter-v1.1.0-win-x64.exe" download><svg><use href="#download"/></svg>下载一键安装版</a>
+      <a class="primary" href="Codex-Meter-v1.2.0-win-x64.exe" download><svg><use href="#download"/></svg>下载一键安装版</a>
       <a class="guide" href="#install">安装指南 <span aria-hidden="true">↓</span></a>
     </div>
-    <div class="meta">EXE · <span data-size>约 12.1 MB</span> <b> / </b> 无需管理员权限 <b> / </b> <a href="SHA256-v1.1.0.txt">校验值</a></div>
+    <div class="meta">EXE · <span data-size>约 12.1 MB</span> <b> / </b> 无需管理员权限 <b> / </b> <a href="SHA256-v1.2.0.txt">校验值</a></div>
   </div>
   <div id="demo" aria-label="使用示例数据的挂件预览">
     <div class="dots"></div><svg id="wave" viewBox="0 0 880 560" preserveAspectRatio="none" aria-hidden="true"></svg>
     <div class="demoBody">
        <div class="art" id="art">
-         <img id="preview" src="img/session.png" width="536" height="1014" alt="当前会话示例，上下文已用 33%，人民币费用估算约 4.88 元">
+         <img id="preview" src="img/session.png?v=1.2.0" width="536" height="1014" alt="当前会话示例，上下文已用 33%，人民币费用估算约 4.88 元">
          <div id="targets"></div>
        </div>
     </div>
@@ -59,21 +59,21 @@
 <section class="wrap facts" aria-label="功能一览">
   <article><svg><use href="#screen"/></svg><div><h2>跟随 Codex 窗口</h2><p>随窗口移动，切到其他应用时自动隐藏。</p></div></article>
   <article><svg><use href="#coin"/></svg><div><h2>费用折算成人民币</h2><p>按本地参考价格换算，细到小数点后四位。实际扣费以账单为准。</p></div></article>
-  <article><svg><use href="#shield"/></svg><div><h2>记录留在本机</h2><p>直接读取本地用量日志，无需 API 密钥。网站只展示示例数据。</p></div></article>
+  <article><svg><use href="#shield"/></svg><div><h2>记录留在本机</h2><p>本地读取用量日志。检查更新时仅请求版本清单，不上传会话或用量。</p></div></article>
 </section>
 <section id="install" class="wrap block">
  <div class="label"><div class="kicker">GET STARTED</div><h2>安装指南</h2><p>适用于 Windows 10 / 11 x64<br>请先安装 Codex 桌面版。</p></div>
  <ol class="steps">
-  <li><span>01</span><div><h3>下载一个 EXE 文件</h3><p>把<a href="Codex-Meter-v1.1.0-win-x64.exe" download>一键安装版</a>保存到电脑，也可以直接把这个文件发给另一台电脑。无需解压，无需另装 Python 或 Node.js。</p></div></li>
-  <li><span>02</span><div><h3>双击安装，按需开启登录启动</h3><p>安装后挂件自动运行。如需下次登录时自动启动，勾选「随 Windows 登录启动」再点「完成」。安装器没有数字签名，可先<a href="SHA256-v1.1.0.txt">核对 SHA256</a>。</p></div></li>
+  <li><span>01</span><div><h3>下载一个 EXE 文件</h3><p>把<a href="Codex-Meter-v1.2.0-win-x64.exe" download>一键安装版</a>保存到电脑，也可以直接把这个文件发给另一台电脑。无需解压，无需另装 Python 或 Node.js。</p></div></li>
+  <li><span>02</span><div><h3>双击安装，按需开启登录启动</h3><p>安装后挂件自动运行。如需下次登录时自动启动，勾选「随 Windows 登录启动」再点「完成」。安装器没有数字签名，可先<a href="SHA256-v1.2.0.txt">核对 SHA256</a>。</p></div></li>
   <li><span>03</span><div><h3>在 Codex 右下角单击百分比</h3><p>悬停预览会话用量，单击固定明细。点底部「用量与热力图」打开历史统计。随时点左上角「返回明细」回到当前会话，点右上角 × 收起。</p></div></li>
  </ol>
 </section>
 <section id="faq" class="wrap block">
  <div class="label"><div class="kicker">FAQ</div><h2>常见问题</h2></div>
  <div class="questions">
-  <details><summary>已经安装过旧版，怎么升级？</summary><p>新版会保留已有目录并停止安装。先在明细里退出挂件，把旧版 <code>token-usage</code> 文件夹备份到技能目录外，再双击新版安装包。已有启动项指向同一位置时无需重复勾选。<a href="https://github.com/linyaopeng16-beep/codex-usage-widget/blob/main/package/INSTALL.md">查看安装说明</a> · <a href="Codex-Meter-v1.0.0-win-x64.zip" download>旧版 ZIP</a>（需要外部运行环境）</p></details>
-  <details><summary>费用和订阅额度有什么关系？</summary><p>挂件按本地模型价目和固定汇率估算 API 等值费用。v1.1.0 使用 2026 年 12 月 25 日的价格快照，1 美元按 6.7004 元换算。它无法读取订阅剩余额度。找不到参考价格的模型会标为「未计价」。</p></details>
+  <details><summary>已有旧版，怎么升级？</summary><p>v1.0.0 和 v1.1.0 用户请先<a href="Codex-Meter-v1.2.0-win-x64.exe" download>下载新版</a>，双击后点「一键升级」。从 v1.2.0 起，挂件自动检查更新，出现蓝点时可在明细里点「一键升级」。也可以手动点「检查更新」。升级前会备份旧目录。<a href="https://github.com/linyaopeng16-beep/codex-usage-widget/blob/main/package/INSTALL.md">升级与卸载说明</a> · <a href="Codex-Meter-v1.1.0-win-x64.exe" download>旧版 EXE</a> · <a href="Codex-Meter-v1.0.0-win-x64.zip" download>旧版 ZIP</a></p></details>
+  <details><summary>费用和订阅额度有什么关系？</summary><p>挂件按本地模型价目和固定汇率估算 API 等值费用。v1.2.0 使用 2026 年 12 月 25 日的价格快照，1 美元按 6.7004 元换算。它无法读取订阅剩余额度。找不到参考价格的模型会标为「未计价」。</p></details>
   <details><summary>为什么有些对话看不到数字？</summary><p>首次打开大文件时需要一点读取时间。若会话没有写入用量记录、请求失败或日志已移走，面板会显示对应状态。无法定位当前对话时，可能显示明确标注的「最近活跃会话」。</p></details>
   <details><summary>是否能在对话里调出用量看板？</summary><p>安装包附带 <code>token-usage</code> 技能。在 Codex 新对话中输入 <code>$token-usage</code> 即可请求统计。技能生成的看板是一份快照，重新调用可以更新。</p></details>
   <details><summary>怎么重新打开或卸载？</summary><p>默认安装在当前用户的 <code>.codex\skills\token-usage</code> 目录。手动启动时打开其中的 <code>widget\CodexUsageWidget.exe</code>。要移除请先点「退出挂件」，再按安装目录中 <code>INSTALL.md</code> 的说明处理快捷方式、程序和汇总缓存。</p></details>
