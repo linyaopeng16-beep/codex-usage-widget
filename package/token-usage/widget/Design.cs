@@ -85,6 +85,19 @@ internal sealed class SessionList {
     public int unpriced {get;set;}
     public SessionRow[] rows {get;set;}
 }
+internal sealed class AccountUsage {
+    public bool ok {get;set;}
+    public string error {get;set;}
+    public string stamp {get;set;}
+    public string today {get;set;}
+    public Dictionary<string,long> daily {get;set;}
+    public long? lifetime {get;set;}
+    public long? peak {get;set;}
+    public int? streak {get;set;}
+    public int? longest {get;set;}
+    public double? weeklyRemaining {get;set;}
+    public double? fiveHourRemaining {get;set;}
+}
 internal sealed class History {
     public SessionList listing {get;set;}
     public bool ok {get;set;}
@@ -259,7 +272,7 @@ internal static partial class Design {
         T(g,label,107,foot,79,12.2f,a.HasOffer?Quiet:over?Ink:Blue,1);
         T(g,"退出挂件",187,foot,67,12.2f,a.Hot==Anchor.Quit?C(0xFF9585):Quiet,2);
     }
-    internal static Bitmap Render(Anchor a,Reading d,History hist,bool refreshing,bool failed=false){
+    internal static Bitmap Render(Anchor a,Reading d,History hist,bool refreshing,bool failed=false,AccountUsage account=null){
         var image=new Bitmap(a.Size.Width,a.Size.Height,PixelFormat.Format32bppPArgb);
         using(var g=Graphics.FromImage(image)){
             g.Clear(Color.Transparent);
@@ -267,7 +280,7 @@ internal static partial class Design {
             g.PixelOffsetMode=PixelOffsetMode.HighQuality;
             g.ScaleTransform(a.Scale,a.Scale);
             if(a.SessionVisible)Peek(g,d,a);
-            if(a.Mode==View.History)Dashboard(g,a,hist,refreshing,failed);
+            if(a.Mode==View.History)Dashboard(g,a,hist,refreshing,failed,account);
             g.ResetTransform();
             g.TranslateTransform(a.Badge.X-a.Location.X,a.Badge.Y-a.Location.Y);
             g.ScaleTransform(a.Scale,a.Scale);

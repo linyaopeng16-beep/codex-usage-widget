@@ -147,6 +147,8 @@ internal sealed class MeterContext : ApplicationContext {
     private readonly Stopwatch clock=Stopwatch.StartNew();
     private readonly Reader<Reading> reader=new Reader<Reading>("meter_server.py");
     private readonly Reader<History> history=new Reader<History>("history.py");
+    // Keep account snapshots separate from local history, its disk cache and its refresh timer.
+    private readonly Reader<AccountUsage> account=new Reader<AccountUsage>("account.py");
     private readonly HistoryState stats=new HistoryState(HistoryState.CacheFile);
     private readonly Reading waiting=new Reading();
     private readonly EventWaitHandle visible=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\CodexUsageWidget.Visible");
@@ -154,6 +156,7 @@ internal sealed class MeterContext : ApplicationContext {
     private readonly EventWaitHandle loaded=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\CodexUsageWidget.History");
     private Reading rendered;
     private History renderedHistory;
+    private AccountUsage renderedAccount;
     private IntPtr host;
     private bool shown, busy, details;
     readonly UpdateAgent updates=new UpdateAgent();
@@ -203,7 +206,12 @@ internal sealed class MeterContext : ApplicationContext {
             }
             // Give the local route check one frame before showing old data.
             if(opening&&reader.Busy){timer.Interval=16;return;}
-            bool open=anchor.Mode==View.History;
+            bool open=anchor.Mode==View.History&&!anchor.IsAccount;
+            bool remote=anchor.Mode==View.History&&anchor.IsAccount;
+            if(remote && anchor.WantsAccount && !account.Busy){
+                account.Request("refresh");
+                anchor.WantsAccount=false;
+            }
             // Page requests reuse the same worker's in-memory deduplicated history.
             // During a scan, let the UI change tabs freely and send the newest key once idle.
             string desired=open&&anchor.ListTab?anchor.ListKey:null;
@@ -221,12 +229,14 @@ internal sealed class MeterContext : ApplicationContext {
             bool changed=stats.Accept(history.Current);
             if(stats.Live&&!wasLoaded){loaded.Set();wasLoaded=true;}
             var snapshot=open?stats.Current:null;
-            bool updating=open && history.Busy;
+            bool updating=remote?(anchor.WantsAccount||account.Busy):(open&&history.Busy);
+            var usage=remote&&!updating?account.Current:null;
             bool repaint=!shown||lastRevision!=anchor.Revision||data!=rendered||
-                         renderedHistory!=snapshot||busy!=updating||(open&&changed);
+                         renderedHistory!=snapshot||renderedAccount!=usage||busy!=updating||(open&&changed);
             if(repaint){
-                using(var art=Design.Render(anchor,data,snapshot,updating,stats.Failed))
+                using(var art=Design.Render(anchor,data,snapshot,updating,stats.Failed,usage))
                     Desktop.Paint(bubble.Handle,art,anchor.Location);
+                renderedAccount=usage;
                 lastRevision=anchor.Revision;rendered=data;renderedHistory=snapshot;busy=updating;
                 if(data.ok)ready.Set();else ready.Reset();
             }
@@ -241,7 +251,7 @@ internal sealed class MeterContext : ApplicationContext {
     private bool wasLoaded;
     protected override void Dispose(bool disposing) {
         if(disposing){
-            updates.Stop();timer.Stop();timer.Dispose();bubble.Dispose();reader.Dispose();history.Dispose();
+            updates.Stop();timer.Stop();timer.Dispose();bubble.Dispose();reader.Dispose();history.Dispose();account.Dispose();
             visible.Dispose();ready.Dispose();loaded.Dispose();
         }
         base.Dispose(disposing);
@@ -257,7 +267,7 @@ internal static class Program {
                 if(UpdateAgent.Local==null)return 4;
                 var dir=AppDomain.CurrentDomain.BaseDirectory;
                 var python=Path.GetFullPath(Path.Combine(dir,"..","runtime","python.exe"));
-                var psi=new ProcessStartInfo(python,"-I -B -X utf8 -c \"import sys,sqlite3,compression.zstd;sys.path.insert(0,'.');import meter_server,history;assert history.dash.tu.load_pricing_catalog(env={})\"");
+                var psi=new ProcessStartInfo(python,"-I -B -X utf8 -c \"import sys,sqlite3,compression.zstd;sys.path.insert(0,'.');import meter_server,history,account;assert history.dash.tu.load_pricing_catalog(env={})\"");
                 psi.UseShellExecute=false;psi.WorkingDirectory=dir;psi.CreateNoWindow=true;
                 using(var worker=Process.Start(psi)){
                     if(!worker.WaitForExit(10000)||worker.ExitCode!=0)return 4;

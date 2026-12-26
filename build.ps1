@@ -24,7 +24,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.File]::WriteAllText((Join-Path $payload 'VERSION'),$version,[Text.Encoding]::ASCII)
 foreach ($item in @('SKILL.md','agents\openai.yaml','ui\panel.html','scripts\rates.json',
         'scripts\usage_core.py','scripts\dashboard.py','scripts\rollout_reader.py',
-        'widget\meter_server.py','widget\meter_route.py','widget\meter_data.py','widget\history.py')) {
+        'widget\meter_server.py','widget\meter_route.py','widget\meter_data.py','widget\history.py','widget\account.py')) {
     $to = Join-Path $payload $item
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
     [IO.File]::Copy((Join-Path $src $item),$to)

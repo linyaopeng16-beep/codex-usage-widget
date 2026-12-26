@@ -1,0 +1,93 @@
+"""Offline tests for the account-only worker. No login, network or local history."""
+from datetime import datetime
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+from threading import Event
+import unittest
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import account as a
+
+NOW = datetime(2026, 10, 9, 16, 5)
+
+
+class AccountTests(unittest.TestCase):
+    def test_only_install_locations(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(a.os.environ, LOCALAPPDATA=str(root), PATH=str(root)))
+        (root / "codex.exe").touch()
+        self.assertIsNone(a.executable())
+        for relative in ("Programs/OpenAI/Codex/bin", "OpenAI/Codex/bin/abcdef1234567890"):
+            cli = root / relative / "codex.exe"
+            cli.parent.mkdir(parents=True)
+            cli.touch()
+            self.assertEqual(a.executable(), cli)
+
+    def test_summary_and_sparse_days(self):
+        summary = dict(lifetimeTokens=2**34, peakDailyTokens=None, currentStreakDays=0,
+                       longestStreakDays=7, private="hidden")
+        rows = [dict(startDate="2026-10-07", tokens=0), dict(startDate="2026-10-09", tokens=99),
+                dict(startDate="2026-09-31", tokens=1), dict(startDate="2026-10-08", tokens=True)]
+        usage = dict(summary=summary, dailyUsageBuckets=rows, private="hidden")
+        self.assertEqual(a.snapshot(usage, {}, NOW), dict(ok=True, today="2026-10-09", stamp="16:05",
+                         lifetime=2**34, streak=0, longest=7, daily={"2026-10-07":0, "2026-10-09":99}))
+        self.assertEqual(a.snapshot(dict(summary=None, dailyUsageBuckets=rows), {}, NOW)["daily"]["2026-10-09"], 99)
+
+    def test_missing_counts_and_invalid_values(self):
+        for n in [None, -1, True, "15", 2**63, 9.5]:
+            usage = dict(summary=dict(lifetimeTokens=n, currentStreakDays=2), dailyUsageBuckets=None)
+            self.assertEqual(a.snapshot(usage, {}, NOW), dict(ok=False, error="unavailable"))
+
+    def test_window_duration_not_primary_order(self):
+        quota = dict(primary=dict(usedPercent=100, windowDurationMins=10080),
+                     secondary=dict(usedPercent=31.5, windowDurationMins=300))
+        usage = dict(summary=dict(lifetimeTokens=0))
+        for data in [dict(rateLimits=quota), dict(rateLimitsByLimitId=dict(codex=quota))]:
+            report = a.snapshot(usage, data, NOW)
+            self.assertEqual((report["weeklyRemaining"], report["fiveHourRemaining"]), (0, 68.5))
+        self.assertNotIn("weeklyRemaining", a.snapshot(usage, dict(rateLimits=dict(limitId="other", **quota)), NOW))
+
+    def child(self, *messages):
+        self.enterContext(patch.object(a, "executable", return_value=Path("codex.exe")))
+        proc = MagicMock()
+        proc.stdout = io.StringIO("".join(json.dumps(msg)+"\n" for msg in messages))
+        launch = self.enterContext(patch.object(a.subprocess, "Popen"))
+        launch.return_value.__enter__.return_value = proc
+        return proc
+
+    def test_handshake_and_optional_limits(self):
+        proc = self.child(dict(id=0, result={}), dict(method="notification"),
+                          dict(id=1, result=dict(summary=dict(lifetimeTokens=1))),
+                          dict(id=2, error=dict(message="private")))
+        self.assertEqual(a.refresh()["lifetime"], 1)
+        sent = [json.loads(call.args[0]) for call in proc.stdin.write.call_args_list]
+        self.assertEqual([m["method"] for m in sent],
+                         ["initialize", "initialized", "account/usage/read", "account/rateLimits/read"])
+        self.assertNotIn("params", sent[2])
+        proc.stdin.close.assert_called_once()
+
+    def test_errors_are_sanitized(self):
+        self.child(dict(id=0, result={}), dict(id=1, error=dict(message="401 private")))
+        self.assertEqual(a.refresh(), dict(ok=False, error="auth"))
+        self.child(dict(id=0, result={}), dict(id=1, error=dict(code=-32601)))
+        self.assertEqual(a.refresh(), dict(ok=False, error="unsupported"))
+        self.child()
+        self.assertEqual(a.refresh(), dict(ok=False, error="unavailable"))
+
+    def test_timeout_closes_child(self):
+        proc = self.child()
+        done = Event()
+        proc.kill.side_effect = done.set
+        proc.stdout = MagicMock()
+        proc.stdout.readline.side_effect = lambda size: "" if done.wait(2) else "invalid"
+        self.assertEqual(a.refresh(timeout=0.03), dict(ok=False, error="timeout"))
+        proc.kill.assert_called_once()
+        proc.stdin.close.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

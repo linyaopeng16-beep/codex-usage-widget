@@ -108,8 +108,8 @@ internal enum View { Closed, Peek, Session, History }
 internal sealed class Anchor {
     internal const int BadgeId=1, Link=2, Quit=3, Close=4, Overview=5, Models=6, All=7, Month=8, Week=9,
                        Refresh=10, Prev=11, Next=12, Back=13, UpdateId=14,
-                       Sessions=15, Recent=16, ByToken=17, ByCost=18, Scope=19, Cell=100, Row=400;
-    internal const int BadgeW=65,BadgeH=26,PeekW=268,PeekH=474,Width=480,Height=310,Gap=7,PageSize=6;
+                       Sessions=15, Recent=16, ByToken=17, ByCost=18, Scope=19, Local=20, Account=21, Cell=100, Row=400;
+    internal const int Bar=34, BadgeW=65,BadgeH=26,PeekW=268,PeekH=474,Width=480,Height=310+Bar,Gap=7,PageSize=6;
     internal Rectangle Badge, Panel;
     internal float Scale;
     internal View Mode;
@@ -118,8 +118,9 @@ internal sealed class Anchor {
     internal int Hot, Revision, Page, ModelCount;
     internal int Tab=Overview, SessionCount, SessionRows, Sort=Recent;
     internal bool IncludeBackground, WantsUpdate, InstallRequested;
-    internal bool ModelTab {get{return Tab==Models;}}
-    internal bool ListTab {get{return Tab==Sessions;}}
+    internal bool IsAccount, WantsAccount;
+    internal bool ModelTab {get{return !IsAccount&&Tab==Models;}}
+    internal bool ListTab {get{return !IsAccount&&Tab==Sessions;}}
     internal int ItemCount {get{return ListTab?SessionCount:ModelCount;}}
     internal string ListKey {get{
         string order=Sort==Recent?"recent":Sort==ByToken?"tokens":"cost";
@@ -148,9 +149,10 @@ internal sealed class Anchor {
     private static int Px(int value,float s){return (int)Math.Ceiling(value*s);}
     internal Point Location {get{return Mode==View.Closed?Badge.Location:Panel.Location;}}
     internal Size Size {get{return new Size(Badge.Right-Location.X,Badge.Bottom-Location.Y);}}
-    internal int Columns {get{return Period=="all"?26:Period=="30"?30:24;}}
-    internal int Rows {get{return Period=="30"?6:7;}}
+    internal int Columns {get{return Period=="all"?26:IsAccount?(Period=="30"?10:7):Period=="30"?30:24;}}
+    internal int Rows {get{return Period=="all"?7:IsAccount?(Period=="30"?3:1):Period=="30"?6:7;}}
     internal void Reset(){
+        IsAccount=WantsAccount=false;
         VisibleList=null;pressedLink=null;OpenFailed=false;
         enter=leave=-1;WantsUpdate=InstallRequested=false;Mode=View.Closed;Hot=pressed=0;suppress=wasDown=false;Revision++;
     }
@@ -162,17 +164,19 @@ internal sealed class Anchor {
             case Quit:return new Rectangle(187,436,77,36);
             case Close:return new Rectangle(446,7,26,26);
             case Back:return new Rectangle(7,7,86,26);
-            case Sessions:return new Rectangle(193,7,44,26);
-            case Refresh:return new Rectangle(240,7,26,26);
+            case Local:return new Rectangle(158,7,82,26);
+            case Account:return new Rectangle(240,7,82,26);
+            case Refresh:return new Rectangle(411,7,26,26);
+            case Sessions:return new Rectangle(105,7,44,26);
             case Recent:return new Rectangle(12,38,208,26);
             case ByToken:return new Rectangle(221,38,119,26);
             case ByCost:return new Rectangle(342,38,126,26);
             case Scope:return new Rectangle(10,273,96,31);
-            case Overview:return new Rectangle(99,7,44,26);
-            case Models:return new Rectangle(146,7,44,26);
-            case All:return new Rectangle(328,7,35,26);
-            case Month:return new Rectangle(364,7,41,26);
-            case Week:return new Rectangle(406,7,36,26);
+            case Overview:return new Rectangle(11,7,44,26);
+            case Models:return new Rectangle(58,7,44,26);
+            case All:return new Rectangle(345,7,39,26);
+            case Month:return new Rectangle(385,7,44,26);
+            case Week:return new Rectangle(430,7,39,26);
             case Prev:return new Rectangle(349,273,30,31);
             case Next:return new Rectangle(441,273,29,31);
             default:return Rectangle.Empty;
@@ -195,8 +199,18 @@ internal sealed class Anchor {
             return 0;
         }
         if(Button(Back).Contains(p))return Back;
-        if(Button(Sessions).Contains(p))return Sessions;
-        for(int id=Close;id<=Refresh;id++)if(Button(id).Contains(p))return id;
+        if(Button(Local).Contains(p))return Local;
+        if(Button(Account).Contains(p))return Account;
+        if(Button(Refresh).Contains(p))return Refresh;
+        if(Button(Close).Contains(p))return Close;
+        // The history content, including its tabs, shares a translated origin with Dashboard.
+        p.Y-=Bar;
+        if(!IsAccount){
+            if(Button(Sessions).Contains(p))return Sessions;
+            if(Button(Overview).Contains(p))return Overview;
+            if(Button(Models).Contains(p))return Models;
+        }
+        for(int id=All;id<=Week;id++)if(Button(id).Contains(p))return id;
         if(ListTab){
             for(int id=Recent;id<=Scope;id++)if(Button(id).Contains(p))return id;
             if(p.X>=12&&p.X<468&&p.Y>=65&&p.Y<65+SessionRows*34)return Row+(p.Y-65)/34;
@@ -239,6 +253,7 @@ internal sealed class Anchor {
             case Link:
                 Mode=View.History;Tab=Overview;Page=0;enter=leave=-1;wasDown=false;break;
             case Back:
+                IsAccount=WantsAccount=false;
                 Mode=View.Session;Tab=Overview;Page=0;enter=leave=-1;wasDown=false;break;
             case UpdateId:
                 if(!UpdateStatus.Busy){
@@ -248,11 +263,15 @@ internal sealed class Anchor {
                 break;
             case Quit: Quitting=true; break;
             case Close: Collapse();return;
+            case Local: IsAccount=WantsAccount=false;break;
+            case Account:
+                if(!IsAccount){IsAccount=WantsAccount=true;VisibleList=null;}
+                break;
             case Overview:case Models:case Sessions:Tab=id;Page=0;break;
             case Recent:case ByToken:case ByCost:Sort=id;Page=0;break;
             case Scope:IncludeBackground=!IncludeBackground;Page=0;break;
             case All:case Month:case Week:Period=id==All?"all":id==Month?"30":"7";Page=0;break;
-            case Refresh: WantsRefresh=true;break;
+            case Refresh: if(IsAccount)WantsAccount=true;else WantsRefresh=true;break;
             case Prev:Page=Math.Max(0,Page-1);break;
             case Next:if((Page+1)*PageSize<ItemCount)Page++;break;
             default:return;

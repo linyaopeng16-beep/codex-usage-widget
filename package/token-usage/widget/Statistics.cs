@@ -18,32 +18,39 @@ internal static partial class Design {
         int h=hour.Value;
         return (h<6?"凌晨 ":h<12?"上午 ":h==12?"中午 ":"下午 ")+((h+11)%12+1)+" 点";
     }
-    static void Dashboard(Graphics g,Anchor a,History h,bool updating,bool failed) {
+    static void Dashboard(Graphics g,Anchor a,History h,bool updating,bool failed,AccountUsage account) {
         Round(g,1,1,Anchor.Width-2,Anchor.Height-2,10,C(0x303030));
         bool valid=h!=null&&h.ok&&h.periods!=null&&h.periods.ContainsKey(a.Period);
         if(a.Hot==Anchor.Back)Round(g,8,9,84,22,5,Mid);
         Color back=a.Hot==Anchor.Back?Ink:Blue;
         Stroke(g,back,1.5f,P(22,15),P(17,20),P(22,25));
         T(g,"返回明细",30,20,61,12.4f,back);
-        Pill(g,a,Anchor.Overview,"概览",a.Tab==Anchor.Overview);
-        Pill(g,a,Anchor.Models,"模型",a.ModelTab);
-        Pill(g,a,Anchor.Sessions,"会话",a.ListTab);
-        if(a.Hot==Anchor.Refresh)Round(g,241,9,24,22,5,Mid);
+        Round(g,158,7,164,26,7,Base);
+        Pill(g,a,Anchor.Local,"本机统计",!a.IsAccount);
+        Pill(g,a,Anchor.Account,"账号统计",a.IsAccount);
+        if(a.Hot==Anchor.Refresh)Round(g,412,9,24,22,5,Mid);
         Color rc=a.Hot==Anchor.Refresh||updating?Blue:Quiet;
-        using(var pen=new Pen(rc,1.4f))g.DrawArc(pen,247.5f,14.5f,11,11,9,315);
-        Stroke(g,rc,1.4f,P(254,17),P(258,17),P(258,13));
+        using(var pen=new Pen(rc,1.4f))g.DrawArc(pen,418.5f,14.5f,11,11,9,315);
+        Stroke(g,rc,1.4f,P(425,17),P(429,17),P(429,13));
         string stamp=valid?(h.today==DateId(DateTime.Today)?h.stamp:h.today.Substring(5).Replace('-','/')):"";
-        if(a.ListTab&&a.OpenFailed)T(g,"打开失败",269,20,55,11.8f,C(0xFFCC90));
-        else if(updating)T(g,"更新中",269,20,55,11.8f,Quiet);
-        else if(failed)T(g,"刷新失败",269,20,55,11.8f,C(0xFFCC90));
-        else if(valid&&h.errors>0)T(g,h.errors+" 条异常",269,20,55,11.8f,C(0xFFCC90));
-        else if(valid&&a.Hot==Anchor.Refresh)T(g,stamp,269,20,55,12,Dim);
-        Pill(g,a,Anchor.All,"全部",a.Period=="all");
-        Pill(g,a,Anchor.Month,"30 天",a.Period=="30");
-        Pill(g,a,Anchor.Week,"7 天",a.Period=="7");
+        if(updating)T(g,"更新中",331,20,73,11.8f,Quiet,2);
+        else if(a.IsAccount){
+            if(account!=null&&account.ok)T(g,account.stamp,331,20,73,12,Dim,2);
+        }else if(a.ListTab&&a.OpenFailed)T(g,"打开失败",331,20,73,11.8f,C(0xFFCC90),2);
+        else if(failed)T(g,"刷新失败",331,20,73,11.8f,C(0xFFCC90),2);
+        else if(valid&&h.errors>0)T(g,h.errors+" 条异常",331,20,73,11.8f,C(0xFFCC90),2);
+        else if(valid&&a.Hot==Anchor.Refresh)T(g,stamp,331,20,73,12,Dim,2);
         if(a.Hot==Anchor.Close)Round(g,447,9,24,22,5,Mid);
         var xc=a.Hot==Anchor.Close?Ink:Quiet;
         Stroke(g,xc,1.45f,P(455,16),P(463,24));Stroke(g,xc,1.45f,P(455,24),P(463,16));
+        g.TranslateTransform(0,Anchor.Bar);
+        Pill(g,a,Anchor.All,"全部",a.Period=="all");
+        Pill(g,a,Anchor.Month,"30 天",a.Period=="30");
+        Pill(g,a,Anchor.Week,"7 天",a.Period=="7");
+        if(a.IsAccount){AccountPanel(g,a,account,updating);return;}
+        Pill(g,a,Anchor.Overview,"概览",a.Tab==Anchor.Overview);
+        Pill(g,a,Anchor.Models,"模型",a.ModelTab);
+        Pill(g,a,Anchor.Sessions,"会话",a.ListTab);
         if(a.ListTab){
             var page=valid&&h.listing!=null&&h.listing.key==a.ListKey?h.listing:null;
             a.VisibleList=page;
@@ -80,15 +87,68 @@ internal static partial class Design {
             T(g,waiting?"首次汇总需要几秒，完成后会自动显示":"未能读取用量，请点击上方刷新按钮重试",12,288,456,12.4f,Dim);
         }
     }
-    internal static long[] Grid(Anchor a,History h,DateTime today,out string[] labels) {
+    static void AccountPanel(Graphics g,Anchor a,AccountUsage data,bool loading) {
+        T(g,"官方统计  ·  当日用量可能延迟",13,20,313,12.3f,Dim);
+        DateTime today;
+        if(loading||data==null||!data.ok||data.daily==null||
+           !DateTime.TryParseExact(data.today,"yyyy-MM-dd",Inv,System.Globalization.DateTimeStyles.None,out today)){
+            string message="暂时无法读取账号用量";
+            switch(data==null?null:data.error){
+                case "missing":message="未找到 Codex 客户端，请安装或更新桌面版";break;
+                case "unsupported":message="当前客户端不支持账号统计，请更新 Codex";break;
+                case "auth":message="请先在 Codex 中登录 ChatGPT 账号";break;
+                case "timeout":message="账号查询超时，请检查网络";break;
+            }
+            T(g,loading?"正在读取账号用量…":message,12,149,456,15,Ink,1);
+            T(g,loading?"可随时切回本机统计":"点击右上角刷新重试，或切回本机统计",12,177,456,12.5f,Dim,1);
+            return;
+        }
+        string[] labels;
+        var values=Grid(a,null,today,out labels,data.daily);
+        var known=values.Where(n=>n>=0).ToArray();
+        bool all=a.Period=="all";
+        long amount;
+        var cards=new List<KeyValuePair<string,string>>();
+        Action<string,string> add=(label,value)=>cards.Add(new KeyValuePair<string,string>(label,value));
+        if(all&&data.lifetime.HasValue)add("累计 Token",Count(data.lifetime.Value));
+        if(!all&&known.Length>0){
+            string label=known.Length==values.Length?"近 "+a.Period+" 天 Token":"Token（有记录 "+known.Length+"/"+a.Period+" 天）";
+            add(label,known.Sum(n=>(decimal)n).ToString("N0",Inv));
+        }
+        if(data.daily.TryGetValue(data.today,out amount))add("今日 Token",Count(amount));
+        if(all&&data.peak.HasValue)add("单日峰值",Count(data.peak.Value));
+        else if(known.Length>0)add(all?"近 26 周单日峰值":"区间单日峰值",Count(known.Max()));
+        if(data.weeklyRemaining.HasValue)add("周额度剩余",F(data.weeklyRemaining.Value,"0.##")+"%");
+        if(data.fiveHourRemaining.HasValue)add("5 小时额度剩余",F(data.fiveHourRemaining.Value,"0.##")+"%");
+        if(data.streak.HasValue)add("当前连续天数",Count(data.streak.Value));
+        if(data.longest.HasValue&&cards.Count<6)add("最长连续天数",Count(data.longest.Value));
+        int top=cards.Count<=3?cards.Count:(cards.Count+1)/2;
+        int extra=cards.Count<=3?50:0;
+        for(int i=0;i<cards.Count;i++){
+            int cols=i<top?top:cards.Count-top;
+            int w=459/cols,x=12+(i%top)*w,y=i<top?44:94;
+            Round(g,x,y,w-3,46+extra,5,Tile);
+            T(g,cards[i].Key,x+8,y+13+extra/2,w-19,12.5f,Dim,0,Body);
+            T(g,cards[i].Value,x+8,y+33+extra/2,w-19,15,Ink,0,Strong);
+        }
+        if(known.Length==0){
+            T(g,all?"官方暂未提供近期每日明细":"此时段暂无官方每日记录",12,196,456,14,Dim,1);
+            return;
+        }
+        Heat(g,a,values,labels);
+    }
+    internal static long[] Grid(Anchor a,History h,DateTime today,out string[] labels,Dictionary<string,long> account=null) {
         long[] values=new long[a.Rows*a.Columns];labels=new string[values.Length];
         int tail=(7-((int)today.DayOfWeek+6)%7-1);
         for(int r=0;r<a.Rows;r++)for(int c=0;c<a.Columns;c++){
             int i=r*a.Columns+c;
-            if(a.Period=="all"){
-                DateTime d=today.AddDays(tail-181+7*c+r);
+            if(a.Period=="all"||a.IsAccount){
+                DateTime d=today.AddDays(a.Period=="all"?tail-181+7*c+r:i+1-values.Length);
                 if(d>today){values[i]=-1;continue;}
-                long n;h.daily.TryGetValue(DateId(d),out n);values[i]=n;labels[i]=Md(d);
+                long n;
+                if(a.IsAccount)values[i]=account.TryGetValue(DateId(d),out n)?n:-2;
+                else {h.daily.TryGetValue(DateId(d),out n);values[i]=n;}
+                labels[i]=Md(d);
             }else{
                 bool week=a.Period=="7";
                 DateTime d=today.AddDays(week?r-6:c-29);
@@ -105,21 +165,32 @@ internal static partial class Design {
     static void Heat(Graphics g,Anchor a,History h,DateTime today) {
         string[] labels;
         long[] values=Grid(a,h,today,out labels);
+        Heat(g,a,values,labels);
+    }
+    static void Heat(Graphics g,Anchor a,long[] values,string[] labels) {
         long highest=values.Max();
         int selected=a.Hot-Anchor.Cell;
-        bool hover=selected>=0&&selected<values.Length&&values[selected]>=0;
+        bool hover=selected>=0&&selected<values.Length&&values[selected]!=-1;
         for(int i=0;i<values.Length;i++){
-            if(values[i]<0)continue;
+            if(values[i]==-1)continue;
             var b=a.Tile(i);
-            int band=values[i]==0?0:1+(int)(4.49*Math.Pow((double)values[i]/highest,.40));
+            int band=values[i]<=0?0:1+(int)(4.49*Math.Pow((double)values[i]/highest,.40));
             if(i==selected)Round(g,b.X-1,b.Y-1,b.Width+2,b.Height+2,4,Ink);
-            Round(g,b.X,b.Y,b.Width,b.Height,3,Ramp[band]);
+            Round(g,b.X,b.Y,b.Width,b.Height,3,values[i]==-2?Mid:Ramp[band]);
+            if(a.IsAccount&&a.Period!="all"){
+                bool week=a.Period=="7";
+                string day=labels[i].Replace("月","/").Replace("日","");
+                Color text=values[i]==-2?Quiet:band==5?Base:Ink;
+                T(g,day,b.X+1,b.Y+b.Height/2f-(week?12:0),b.Width-2,12,text,1,Latin);
+                if(week&&values[i]>=0)T(g,Compact(values[i]),b.X+2,b.Y+b.Height/2f+11,b.Width-4,13,text,1,Strong);
+            }
         }
         if(!hover)selected=Array.IndexOf(values,highest);
         string span=a.Period=="all"?"近 26 周":a.Period=="7"?"近 7 天":"近 30 天";
         string left=hover?labels[selected]:highest>0?span+"峰值  ·  "+labels[selected]:span+"暂无用量";
         T(g,left,12,288,261,12.4f,hover?Ink:Dim);
-        T(g,Count(values[selected])+" Token",276,288,192,13.3f,hover?Blue:Dim,2,Latin);
+        if(values[selected]==-2)T(g,"暂无官方记录",276,288,192,12.4f,Dim,2);
+        else T(g,Count(values[selected])+" Token",276,288,192,13.3f,hover?Blue:Dim,2,Latin);
     }
     static void ModelsPanel(Graphics g,Anchor a,Summary p) {
         int pages=Math.Max(1,(p.models.Length+Anchor.PageSize-1)/Anchor.PageSize);

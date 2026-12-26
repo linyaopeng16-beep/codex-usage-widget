@@ -19,6 +19,8 @@ internal static class TestMeter {
     static Point Hit(Anchor a,int id){
         if(id==Anchor.BadgeId)return Center(a.Badge);
         Point p=Center(id>=Anchor.Cell?a.Tile(id-Anchor.Cell):Anchor.Button(id));
+        if(a.Mode==View.History&&id!=Anchor.Back&&id!=Anchor.Local&&id!=Anchor.Account&&id!=Anchor.Close&&id!=Anchor.Refresh)
+            p.Y+=Anchor.Bar;
         if(id==Anchor.UpdateId)p=Center(a.UpdateButton);
         if(a.HasOffer&&(id==Anchor.Link||id==Anchor.Quit))p.Y+=36;
         return new Point(a.Panel.Left+(int)(p.X*a.Scale),a.Panel.Top+(int)(p.Y*a.Scale));
@@ -58,6 +60,7 @@ internal static class TestMeter {
         Check(a.Mode==View.History&&a.Pinned&&!a.SessionVisible&&r.Contains(a.Panel)&&a.Badge==start,"history via link");
         Click(a,Anchor.Sessions);
         Check(a.ListTab&&a.ListKey=="all recent user 0","default conversation list");
+        CheckAccount(a);
         a.SessionCount=13;a.SessionRows=6;
         CheckConversationClick(r,s);
         Click(a,Anchor.Next);
@@ -124,6 +127,35 @@ internal static class TestMeter {
         Check(a.SessionVisible&&a.HasOffer,"updates survive history");
         Click(a,Anchor.Quit);Check(a.Quitting,"exit from pinned details");
     }
+    static void CheckAccount(Anchor a){
+        Check(!a.IsAccount&&!a.WantsAccount,"local by default");
+        Click(a,Anchor.Account);
+        Check(a.IsAccount&&a.WantsAccount&&!a.ListTab&&!a.ModelTab&&a.VisibleList==null,"account switch");
+        a.WantsAccount=false;
+        Check(a.Hit(Hit(a,Anchor.Sessions))==0&&a.Hit(Hit(a,Anchor.Models))==0,"hidden local tabs");
+        Check(!a.Wheel(Center(a.Panel),-120)&&a.LinkAt(Anchor.Row)==null,"no account session controls");
+        var today=new DateTime(2026,1,2);
+        var data=new AccountUsage{ok=true,stamp="12:00",today="2026-01-02",lifetime=6000000000L,weeklyRemaining=0,
+            daily=new System.Collections.Generic.Dictionary<string,long>{{"2026-01-02",0},{"2025-12-31",5000000000L}}};
+        foreach(int filter in new[]{Anchor.Week,Anchor.Month,Anchor.All}){
+            Click(a,filter);
+            Check(!a.WantsAccount&&!a.WantsRefresh,"date filter uses in-memory account data");
+            string[] labels;
+            var grid=Design.Grid(a,null,today,out labels,data.daily);
+            Check(grid.Length==(filter==Anchor.All?182:filter==Anchor.Week?7:30),"one cell per day");
+            Check(grid.Count(v=>v==0)==1&&grid.Count(v=>v==-2)>0&&grid.Max()==5000000000L,"absent, zero, 64-bit");
+            for(int i=0;i<grid.Length;i++)Check(a.Hit(Hit(a,i+Anchor.Cell))==i+Anchor.Cell,"account day target");
+            a.Hot=Anchor.Cell+Array.IndexOf(grid,-2);
+            using(var image=Design.Render(a,new Reading(),null,false,false,data))Check(image.Height>=a.Panel.Height,"account draw");
+        }
+        using(var image=Design.Render(a,new Reading(),null,true)){}
+        using(var image=Design.Render(a,new Reading(),null,false,false,new AccountUsage{error="auth"})){}
+        data.daily.Clear();
+        using(var image=Design.Render(a,new Reading(),null,false,false,data)){}
+        Check(!a.ListTab&&!a.ModelTab,"summary without daily detail stays on account");
+        Click(a,Anchor.Refresh);Check(a.WantsAccount&&!a.WantsRefresh,"account refresh isolated");
+        Click(a,Anchor.Local);Check(a.ListTab&&!a.IsAccount&&!a.WantsAccount,"restore local tab");
+    }
     static void Save(string name,Anchor a,Reading d,History h) {
         using(var pic=Design.Render(a,d,h,false))pic.Save(name+".png",ImageFormat.Png);
     }
@@ -181,7 +213,7 @@ internal static class TestMeter {
         bool handled=false;
         string received=null;
         a.OpenThread=delegate(string uri){received=uri;count++;return handled;};
-        Func<int,Point> row=i=>new Point(a.Panel.Left+(int)(390*a.Scale),a.Panel.Top+(int)((82+i*34)*a.Scale));
+        Func<int,Point> row=i=>new Point(a.Panel.Left+(int)(390*a.Scale),a.Panel.Top+(int)((Anchor.Bar+82+i*34)*a.Scale));
         foreach(var invalid in new[]{null,"","../../foo",one+"?query=a",one+"\n",Guid.Empty.ToString("D"),"https://example.org/"}){
             normal.threadId=invalid;a.Press(row(0));a.Release(row(0));
         }
@@ -235,6 +267,7 @@ internal static class TestMeter {
         Check(Design.Money(1000,1)=="¥6,700.4000+","CNY partial pricing");
         Console.WriteLine("Currency display, missing rates and rounding OK");
         CheckListCache();
+        Console.WriteLine("Account/local switching, sparse days, period controls and refresh isolation OK");
         if(args.Length==1&&args[0]=="--layout")return;
         var d=new Reading{ok=true,model="gpt-6.3-astra",source="id",at="14:32:34",calls=177,used=187700,capacity=258400,
             ctxFresh=9600,ctxRead=177900,ctxOutput=200,duration=956.1,tokens=21008647,fresh=177900,read=20780647,write=0,output=50100,cost=11.7389,hit=99.15,tps=52.4,first=2.08,reasoning=9500};
