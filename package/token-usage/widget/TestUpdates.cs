@@ -25,12 +25,31 @@ internal static class TestUpdates {
                 if(++calls==1)throw new WebException();
             });
             Assert(calls==2);
+            calls=0;
+            UpdateAgent.Download(best,delegate(string url){
+                if(++calls<=2){
+                    Assert(url==(calls==1?first:second)+best.FileName);
+                    throw new WebException("Service unavailable");
+                }
+                Assert(url=="https://api.github.com/repos/linyaopeng16-beep/codex-usage-widget/contents/docs/Codex-Meter-v1.10.0-win-x64.exe?ref=main");
+            });
+            Assert(calls==3);
         }
         var tie=UpdateAgent.Check(host=>current,2000);
         Assert(!tie.FromMirror);
         int downloads=0;
         UpdateAgent.Download(tie,url=>{Assert(url==UpdateAgent.Primary+tie.FileName);downloads++;});
         Assert(downloads==1);
+        downloads=0;
+        try{
+            UpdateAgent.Download(tie,url=>{downloads++;throw new InvalidDataException();});
+            throw new Exception("Invalid data accepted");
+        }catch(InvalidDataException){Assert(downloads==1);}
+        downloads=0;
+        try{
+            UpdateAgent.Download(tie,url=>{downloads++;throw new WebException();});
+            throw new Exception("All download sources unavailable");
+        }catch(WebException){Assert(downloads==3);}
         Assert(UpdateAgent.Check(host=>host==UpdateAgent.Primary?"{":current,2000).FromMirror);
         Assert(!UpdateAgent.Check(host=>{
             if(host==UpdateAgent.Mirror)throw new WebException();
@@ -47,7 +66,7 @@ internal static class TestUpdates {
                 Assert(valid.FromMirror);
             }finally{release.Set();}
         }
-        Console.WriteLine("Dual feeds: newer version, tie, invalid/unavailable hosts, timeout and download fallback OK");
+        Console.WriteLine("Dual feeds: newer version, tie, invalid/unavailable hosts, timeout and three download paths OK");
     }
     static int Main(string[] args){
         try{

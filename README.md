@@ -1,12 +1,24 @@
 # Codex Meter · Windows 用量挂件
 
-[打开下载页与交互演示](https://linyaopeng16-beep.github.io/codex-usage-widget/)　·　[下载 Windows x64 一键安装版](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.2-win-x64.exe)　·　[安装说明](package/INSTALL.md)　·　[校验文件](https://linyaopeng16-beep.github.io/codex-usage-widget/SHA256-v1.7.2.txt)
+简体中文 · [English](README.en.md)
+
+[下载 Windows x64 一键安装版 v1.7.2](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.2-win-x64.exe) · [备用下载](releases/v1.7.2.md#github-api) · [试用与反馈](#试用与反馈) · [交互演示](https://linyaopeng16-beep.github.io/codex-usage-widget/) · [安装说明](package/INSTALL.md) · [SHA256 校验文件](https://linyaopeng16-beep.github.io/codex-usage-widget/SHA256-v1.7.2.txt)
 
 在 Codex 桌面窗口右下角查看上下文占用、Token 输入与输出、缓存命中率和人民币费用估算。鼠标悬停预览，单击固定，再点徽章或面板外收起。点明细底部「用量与热力图」，可在本机和账号统计之间切换。点左上角「返回明细」回到当前会话。
 
 <table><tr><td align="center"><img alt="会话用量示例" src="docs/img/session.png" width="236"></td><td align="center"><img alt="历史热力图示例" src="docs/img/all.png" width="456"></td></tr></table>
 
 上图用虚构数据演示本机统计。独立社区工具，与 OpenAI 无隶属关系。
+
+## 试用与反馈
+
+1. 按[安装说明](package/INSTALL.md)安装，挂件会自动启动。把 Codex 桌面窗口切到前台，打开一个已有回复的会话。新会话请先等一次回复完成。
+2. 单击右下角的百分比，查看「上下文已用」。用 100% 减去已用比例，就能估算剩余空间。上图已用 33%，约剩 67%。若显示「—」，表示缺少数据。
+3. 看「累计 Token」和下方「Token 用量」，了解本次会话到目前为止用了多少 Token。若标题是「最近活跃会话」，挂件还无法确认当前对话，显示的数字可能来自另一条会话。
+
+**哪一步最费劲？这些数字有没有帮你决定何时切换会话？** [提交试用反馈](https://github.com/linyaopeng16-beep/codex-usage-widget/issues/new?template=feedback.yml)时，只需描述一个具体场景和有用或卡住的地方。遇到故障请[报告问题](https://github.com/linyaopeng16-beep/codex-usage-widget/issues/new?template=bug.yml)，也可以先[查看已有 Issues](https://github.com/linyaopeng16-beep/codex-usage-widget/issues)。
+
+GitHub Issues 公开可见。请勿粘贴聊天内容、原始日志、密钥或登录凭据。截图选填，请先遮挡账号、路径和会话标题。
 
 ## 查看上下文压缩记录
 
@@ -47,8 +59,14 @@
 ## 在另一台电脑上使用
 
 1. 准备 Windows 10 / 11 x64、.NET Framework 4.8 和 Codex 桌面版。**无需单独安装 Python 或 Node.js。**
-2. 下载并双击 [Codex-Meter-v1.7.2-win-x64.exe](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.2-win-x64.exe)，安装后自动运行。需要登录时自动启动就勾选「随 Windows 登录启动」再点「完成」。此版本未签名，可用 [SHA256 校验文件](https://linyaopeng16-beep.github.io/codex-usage-widget/SHA256-v1.7.2.txt) 核对下载。
-3. 切回 Codex 窗口。安装包附带 `token-usage` 技能，新开对话输入 `$token-usage` 可以查看本机用量快照。
+2. 下载 [Codex-Meter-v1.7.2-win-x64.exe](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.2-win-x64.exe)。安装器未签名，请遵守设备安全策略。在下载目录用 PowerShell 运行下面的命令，核对结果与 [SHA256 校验文件](https://linyaopeng16-beep.github.io/codex-usage-widget/SHA256-v1.7.2.txt) 第一列的 64 个字符。如果不一致，请勿运行安装器。
+
+   ```powershell
+   (Get-FileHash -Algorithm SHA256 .\Codex-Meter-v1.7.2-win-x64.exe).Hash.ToLowerInvariant()
+   ```
+
+3. 双击安装器，安装后挂件会自动运行。需要登录时自动启动就勾选「随 Windows 登录启动」再点「完成」。
+4. 切回 Codex 窗口。安装包附带 `token-usage` 技能，新开对话输入 `$token-usage` 可以查看本机用量快照。
 
 转发给另一台电脑只需发送 EXE 文件。[安装、升级与卸载](package/INSTALL.md)
 
@@ -56,11 +74,22 @@
 
 - **已经安装 v1.0.0 或 v1.1.0** 时，先下载并双击一次 [v1.7.2 安装器](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.2-win-x64.exe)，在弹出的升级窗口点「一键升级」。老版本本身没有检查更新的功能。
 - **从 v1.2.0 开始**，挂件启动约 10 秒后在 Codex 前台检查一次，此后每 6 小时检查。也可点明细底部「检查更新」。有新版时，徽章会出现蓝点，明细底部会显示目标版本和「一键升级」。点击才会下载安装包。
-- 升级先核对文件大小和 SHA256，再离线自检。确认新版可以运行后，安装器才关闭旧挂件，备份旧目录并启动新版。新版启动失败时尝试恢复旧目录和原进程。登录启动快捷方式和本地统计缓存保持不变。
+- 在挂件内升级时，挂件先核对下载文件的大小和 SHA256。手动下载请按上面的步骤自行校验。两种方式都会先离线自检，确认新版可以运行后，安装器才关闭旧挂件，备份旧目录并启动新版。新版启动失败时尝试恢复旧目录和原进程。登录启动快捷方式和本地统计缓存保持不变。
 - 默认备份位置为 `%USERPROFILE%\.codex\token-usage-backups`。自定义主目录时为 `%CODEX_HOME%\token-usage-backups`。备份包含原目录的全部内容，每次升级会保留一份。自行改过的文件可从备份取回。
 - 遇到更高或相同版本、无法识别的同名目录时，安装器停止并保留原文件。自定义技能请先退出挂件，单独备份并移走旧目录再安装。
 
 检查更新和下载安装包时需要联网。从 v1.7.2 起，挂件通过 HTTPS 同时读取 GitHub Pages 和 GitHub Raw 的版本清单，选择较新的有效版本。同版本优先 Pages，一端超时或清单无效时使用另一端。点击升级后，先从选中清单的来源下载安装包，遇到连接失败或 HTTP 503 时改从另一端下载同一版本。更新请求不附带会话、路径、用量或设备标识。安装包没有 Windows 代码签名，SHA256 仅用于检查文件与发布清单是否一致。
+
+**下载失败时**，可用 [GitHub API 手动下载并校验 v1.7.2](releases/v1.7.2.md#github-api)。已发布的 v1.7.2 只会自动切换 Pages 和 Raw。仓库源码已增加第三个下载地址，后续构建在前两个地址均发生网络或 HTTP 错误时才会请求同一仓库的 GitHub API。版本清单仍取自 Pages 和 Raw，校验失败会停止安装。
+
+### 手动回退
+
+安装器只接受更高版本。若提示「恢复未完成」，请先按提示核对原版本所在位置，保留现场文件。以下路径以 `%USERPROFILE%\.codex` 为起点，设置过 `CODEX_HOME` 时改用 `%CODEX_HOME%`。
+
+1. 在 `token-usage-backups` 里找到以 `v` 和目标版本号开头的完整备份，跳过 `failed-` 开头的目录。找不到完整备份时，请保留现有安装。
+2. 点「退出挂件」，把现有 `skills\token-usage` 整个移到 `skills` 之外单独保留。
+3. 把旧版备份文件夹完整复制到 `skills` 下，将这份副本命名为 `token-usage`。保留原备份，避免合并不同版本的文件。
+4. 双击 `skills\token-usage\widget\CodexUsageWidget.exe`，切回 Codex 核对用量。
 
 <details><summary>查看升级提示示例</summary>
 
@@ -91,7 +120,9 @@
 
 ## 发布后续更新
 
-1. 修改根目录 `VERSION` 为更高的三段版本号。同步更新发布说明和官网静态文案。
+收到反馈后，在原 Issue 记录脱敏场景和处理结论。故障另记复现条件、验证版本和结果，待用户复测的项目明确标为待验证。修复发布时，在对应的[版本说明](releases/)中链接原 Issue。
+
+1. 修改根目录 `VERSION` 为更高的三段版本号。同步更新中英文 README、安装说明、发布说明和官网静态文案中的版本及下载、校验链接。
 2. 在 Windows PowerShell 运行 `.\stage-release.ps1`，也可以传入 `-RuntimeZip`。它会先构建并验证新版，然后在 `docs` 中写入带版本的 EXE、SHA256 校验文件和 [latest.json](docs/latest.json)。版本号须递增。
 3. 将源代码与这三个文件在同一个提交中推送到 `main`，再将 `docs` 内容同步到 `gh-pages` 根目录。不要覆盖旧版本的 EXE。客户端从固定仓库地址读取清单，文件名由版本号生成。仅提交源代码或创建 GitHub Release 不会触发升级提示。
 4. 可在发布前用 `.\setup\VerifyUpgrade.ps1` 运行回滚测试。使用 `.\setup\RunMigrationTest.ps1 -OldInstaller <旧版绝对路径> -Installer <新版绝对路径>` 验证隔离升级。两个测试只使用临时目录及模拟窗口。
@@ -102,4 +133,8 @@
 
 ## 致谢
 
-用量统计的思路参考了 [tytso/codex-token-usage](https://github.com/tytso/codex-token-usage)。Windows 发行版使用独立实现的本地统计模块，不需要安装或联网拉取上游插件。
+用量统计的思路参考了 [tytso/codex-token-usage](https://github.com/tytso/codex-token-usage)。Windows 发行版使用独立实现的本地统计模块，不需要安装或联网拉取上游插件。随包 Python 运行时及其第三方组件的声明见安装目录中的 `runtime\LICENSE.txt`。
+
+## 许可证
+
+Codex Meter 的原创代码和文档采用 [MIT 许可证](LICENSE)。随包 Python 运行时和其他第三方组件仍遵循各自的许可条款。

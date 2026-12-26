@@ -42,6 +42,7 @@ internal sealed class UpdateInfo {
 internal sealed class UpdateAgent {
     internal const string Primary="https://linyaopeng16-beep.github.io/codex-usage-widget/";
     internal const string Mirror="https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/";
+    internal const string Contents="https://api.github.com/repos/linyaopeng16-beep/codex-usage-widget/contents/docs/";
     const int CheckTimeoutMs=6500;
     internal static readonly string Local=ReadVersion();
     internal static string ReadVersion(){
@@ -73,6 +74,7 @@ internal sealed class UpdateAgent {
         var req=(HttpWebRequest)WebRequest.Create(uri);
         req.Method="GET";
         req.UserAgent="CodexMeter-Windows";
+        if(uri.StartsWith(Contents,StringComparison.Ordinal))req.Accept="application/vnd.github.raw+json";
         req.AllowAutoRedirect=false;
         req.UseDefaultCredentials=false;
         req.Timeout=installer?20000:CheckTimeoutMs;
@@ -121,8 +123,14 @@ internal sealed class UpdateAgent {
         throw new IOException("Update service unavailable");
     }
     internal static void Download(UpdateInfo info,Action<string> fetch){
-        try{fetch((info.FromMirror?Mirror:Primary)+info.FileName);}
-        catch(WebException){fetch((info.FromMirror?Primary:Mirror)+info.FileName);}
+        var hosts=info.FromMirror?new[]{Mirror,Primary}:new[]{Primary,Mirror};
+        foreach(string host in hosts){
+            try{fetch(host+info.FileName);return;}
+            catch(WebException ex){if(ex.Response!=null)ex.Response.Close();}
+        }
+        // A valid Raw manifest does not guarantee that its larger EXE is available.
+        // Use the API only for transport failures and keep the original manifest's digest.
+        fetch(Contents+info.FileName+"?ref=main");
     }
 
     // Called from the existing window timer only. Network and disk work never run on that thread.

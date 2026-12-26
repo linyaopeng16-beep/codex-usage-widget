@@ -1,0 +1,22 @@
+name: 试用反馈 / Usage feedback
+description: 说说使用场景和体验。 / Tell us what helped or where you got stuck.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        用中文或英文回答即可。**Issue 公开可见。** 请勿提供聊天内容、原始日志、密钥或登录凭据。截图选填，请先遮挡账号、路径和会话标题。
+
+        Chinese or English is welcome. **This issue is public.** Leave out chat content, raw logs, API keys and credentials. Screenshots are optional. Hide account details, file paths and conversation titles first.
+  - type: textarea
+    id: situation
+    attributes:
+      label: 使用场景 / What were you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: experience
+    attributes:
+      label: 哪里有用，或卡在哪一步？ / What helped or got in your way?
+      description: 这些数字有没有帮你决定何时切换会话？ / Did the numbers help you decide when to switch conversations?
+    validations:
+      required: true

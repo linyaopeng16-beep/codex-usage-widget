@@ -1,0 +1,40 @@
+name: 故障报告 / Bug report
+description: 报告安装、显示、统计或升级故障。 / Report a problem with installation, display, usage or updates.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        用中文或英文回答即可。**Issue 公开可见。** 请勿提供聊天内容、原始日志、密钥或登录凭据。截图选填，请先遮挡账号、路径和会话标题。
+
+        Chinese or English is welcome. **This issue is public.** Leave out chat content, raw logs, API keys and credentials. Screenshots are optional. Hide account details, file paths and conversation titles first.
+  - type: input
+    id: windows
+    attributes:
+      label: Windows 版本 / Windows version
+    validations:
+      required: true
+  - type: input
+    id: meter
+    attributes:
+      label: Codex Meter 版本 / Codex Meter version
+      description: 查看安装目录中的 VERSION 或安装包文件名。 / Check VERSION in the installation folder or the installer filename.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 操作步骤 / Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果 / What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果 / What happened instead?
+    validations:
+      required: true
