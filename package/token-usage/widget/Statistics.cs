@@ -35,7 +35,7 @@ internal static partial class Design {
         string stamp=valid?(h.today==DateId(DateTime.Today)?h.stamp:h.today.Substring(5).Replace('-','/')):"";
         if(updating)T(g,"更新中",331,20,73,11.8f,Quiet,2);
         else if(a.IsAccount){
-            if(account!=null&&account.ok)T(g,account.stamp,331,20,73,12,Dim,2);
+            if(account!=null&&account.ok)T(g,"查询 "+account.stamp,331,20,73,12,Dim,2);
         }else if(a.ListTab&&a.OpenFailed)T(g,"打开失败",331,20,73,11.8f,C(0xFFCC90),2);
         else if(failed)T(g,"刷新失败",331,20,73,11.8f,C(0xFFCC90),2);
         else if(valid&&h.errors>0)T(g,h.errors+" 条异常",331,20,73,11.8f,C(0xFFCC90),2);
@@ -47,7 +47,7 @@ internal static partial class Design {
         Pill(g,a,Anchor.All,"全部",a.Period=="all");
         Pill(g,a,Anchor.Month,"30 天",a.Period=="30");
         Pill(g,a,Anchor.Week,"7 天",a.Period=="7");
-        if(a.IsAccount){AccountPanel(g,a,account,updating);return;}
+        if(a.IsAccount){AccountPanel(g,a,account,updating,h);return;}
         Pill(g,a,Anchor.Overview,"概览",a.Tab==Anchor.Overview);
         Pill(g,a,Anchor.Models,"模型",a.ModelTab);
         Pill(g,a,Anchor.Sessions,"会话",a.ListTab);
@@ -87,10 +87,20 @@ internal static partial class Design {
             T(g,waiting?"首次汇总需要几秒，完成后会自动显示":"未能读取用量，请点击上方刷新按钮重试",12,288,456,12.4f,Dim);
         }
     }
-    static void AccountPanel(Graphics g,Anchor a,AccountUsage data,bool loading) {
-        T(g,"官方统计  ·  当日用量可能延迟",13,20,313,12.3f,Dim);
+    internal static long? LocalComparison(History local,AccountUsage account){
+        long device,reported;
+        if(local==null||!local.ok||local.errors!=0||local.daily==null||account==null||!account.ok||
+           account.daily==null||local.today!=account.today||String.IsNullOrEmpty(account.today)||
+           !local.daily.TryGetValue(local.today,out device)||!account.daily.TryGetValue(account.today,out reported)||
+           device<=reported)return null;
+        return device;
+    }
+    static void AccountPanel(Graphics g,Anchor a,AccountUsage data,bool loading,History local) {
+        long? compare=LocalComparison(local,data);
+        if(compare.HasValue)T(g,"官方数据非实时  ·  本机当日 "+Count(compare.Value)+" Token",13,20,322,12.2f,C(0xFFCC90));
+        else T(g,"官方按日汇总  ·  非实时",13,20,313,12.3f,Dim);
         DateTime today;
-        if(loading||data==null||!data.ok||data.daily==null||
+        if(data==null||!data.ok||data.daily==null||
            !DateTime.TryParseExact(data.today,"yyyy-MM-dd",Inv,System.Globalization.DateTimeStyles.None,out today)){
             string message="暂时无法读取账号用量";
             switch(data==null?null:data.error){
@@ -100,7 +110,7 @@ internal static partial class Design {
                 case "timeout":message="账号查询超时，请检查网络";break;
             }
             T(g,loading?"正在读取账号用量…":message,12,149,456,15,Ink,1);
-            T(g,loading?"可随时切回本机统计":"点击右上角刷新重试，或切回本机统计",12,177,456,12.5f,Dim,1);
+            T(g,loading?"查询中无需重复刷新，可随时切回本机统计":"点击右上角刷新重试，或切回本机统计",12,177,456,12.5f,Dim,1);
             return;
         }
         string[] labels;
@@ -115,7 +125,7 @@ internal static partial class Design {
             string label=known.Length==values.Length?"近 "+a.Period+" 天 Token":"Token（有记录 "+known.Length+"/"+a.Period+" 天）";
             add(label,known.Sum(n=>(decimal)n).ToString("N0",Inv));
         }
-        if(data.daily.TryGetValue(data.today,out amount))add("今日 Token",Count(amount));
+        if(data.daily.TryGetValue(data.today,out amount))add("官方 "+today.ToString("M/d",Inv)+" Token",Count(amount));
         if(all&&data.peak.HasValue)add("单日峰值",Count(data.peak.Value));
         else if(known.Length>0)add(all?"近 26 周单日峰值":"区间单日峰值",Count(known.Max()));
         if(data.weeklyRemaining.HasValue)add("周额度剩余",F(data.weeklyRemaining.Value,"0.##")+"%");

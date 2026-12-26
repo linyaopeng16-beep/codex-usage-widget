@@ -99,7 +99,7 @@ def _read(child, method, number, **kwargs):
         raise Unavailable("unavailable")
 
 
-def refresh(timeout=20):
+def refresh(timeout=12, limits_timeout=3):
     cli = executable()
     if not cli:
         return dict(ok=False, error="missing")
@@ -122,11 +122,17 @@ def refresh(timeout=20):
             _read(child, "initialize", 0, params=dict(clientInfo=info))
             _send(child, dict(method="initialized"))
             usage = _read(child, "account/usage/read", 1)
+            queried = datetime.now()
+            # A slow optional quota lookup must not stall an already successful Token query.
+            quota_timer = Timer(limits_timeout, expire)
+            quota_timer.start()
             try:
                 limits = _read(child, "account/rateLimits/read", 2, params={})
             except (Unavailable, OSError, ValueError):
                 limits = {}  # Optional limits must not hide a successful usage read.
-            return snapshot(usage, limits, datetime.now())
+            finally:
+                quota_timer.cancel()
+            return snapshot(usage, limits, queried)
         except (Unavailable, OSError, ValueError) as exc:
             reason = str(exc) if isinstance(exc, Unavailable) else "unavailable"
             return dict(ok=False, error="timeout" if timed_out else reason)

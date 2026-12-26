@@ -137,6 +137,24 @@ internal static class TestMeter {
         var today=new DateTime(2026,1,2);
         var data=new AccountUsage{ok=true,stamp="12:00",today="2026-01-02",lifetime=6000000000L,weeklyRemaining=0,
             daily=new System.Collections.Generic.Dictionary<string,long>{{"2026-01-02",0},{"2025-12-31",5000000000L}}};
+        var local=new History{ok=true,today=data.today,daily=new System.Collections.Generic.Dictionary<string,long>{{data.today,400}}};
+        Check(Design.LocalComparison(local,data)==400&&data.daily[data.today]==0,"compare without padding account");
+        local.today="2026-01-01";
+        Check(Design.LocalComparison(local,data)==null,"never compare different dates");
+        local.today=data.today;local.errors=1;
+        Check(Design.LocalComparison(local,data)==null,"skip incomplete local totals");
+        local.errors=0;local.daily[data.today]=0;
+        Check(Design.LocalComparison(local,data)==null,"no warning when aligned");
+        local.daily[data.today]=400;
+        a.AccountBusy=true;
+        for(int i=0;i<7;i++)Click(a,Anchor.Refresh);
+        Check(!a.WantsAccount&&!a.WantsRefresh,"in-flight refresh cannot queue another request");
+        using(var current=Design.Render(a,new Reading(),local,true,false,data))
+        using(var first=Design.Render(a,new Reading(),local,true,false,null)){
+            int y=(int)((Anchor.Bar+52)*a.Scale);
+            Check(current.GetPixel((int)(20*a.Scale),y)!=first.GetPixel((int)(20*a.Scale),y),"keep account tiles visible on refresh");
+        }
+        a.AccountBusy=false;
         foreach(int filter in new[]{Anchor.Week,Anchor.Month,Anchor.All}){
             Click(a,filter);
             Check(!a.WantsAccount&&!a.WantsRefresh,"date filter uses in-memory account data");
@@ -151,10 +169,14 @@ internal static class TestMeter {
         using(var image=Design.Render(a,new Reading(),null,true)){}
         using(var image=Design.Render(a,new Reading(),null,false,false,new AccountUsage{error="auth"})){}
         data.daily.Clear();
+        Check(Design.LocalComparison(local,data)==null,"missing official date is not zero");
         using(var image=Design.Render(a,new Reading(),null,false,false,data)){}
         Check(!a.ListTab&&!a.ModelTab,"summary without daily detail stays on account");
         Click(a,Anchor.Refresh);Check(a.WantsAccount&&!a.WantsRefresh,"account refresh isolated");
-        Click(a,Anchor.Local);Check(a.ListTab&&!a.IsAccount&&!a.WantsAccount,"restore local tab");
+        a.AccountBusy=true;
+        Click(a,Anchor.Local);Check(a.ListTab&&!a.IsAccount&&!a.WantsAccount&&!a.AccountBusy,"restore local tab");
+        Click(a,Anchor.Account);Check(a.WantsAccount,"new visit makes a new query");
+        Click(a,Anchor.Local);
     }
     static void Save(string name,Anchor a,Reading d,History h) {
         using(var pic=Design.Render(a,d,h,false))pic.Save(name+".png",ImageFormat.Png);

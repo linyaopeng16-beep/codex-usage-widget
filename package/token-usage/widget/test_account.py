@@ -88,6 +88,26 @@ class AccountTests(unittest.TestCase):
         proc.kill.assert_called_once()
         proc.stdin.close.assert_called_once()
 
+    def test_slow_quota_keeps_usage(self):
+        proc = self.child()
+        closed = Event()
+        proc.kill.side_effect = closed.set
+        lines = iter(['{"id":0,"result":{}}\n',
+                      '{"id":1,"result":{"summary":{"lifetimeTokens":123}}}\n'])
+        def line(size):
+            item = next(lines, None)
+            if item is not None:
+                return item
+            self.assertTrue(closed.wait(1))
+            return ""
+        proc.stdout = MagicMock()
+        proc.stdout.readline.side_effect = line
+        result = a.refresh(timeout=2, limits_timeout=.04)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["lifetime"], 123)
+        self.assertNotIn("weeklyRemaining", result)
+        proc.kill.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

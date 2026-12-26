@@ -118,7 +118,7 @@ internal sealed class Anchor {
     internal int Hot, Revision, Page, ModelCount;
     internal int Tab=Overview, SessionCount, SessionRows, Sort=Recent;
     internal bool IncludeBackground, WantsUpdate, InstallRequested;
-    internal bool IsAccount, WantsAccount;
+    internal bool IsAccount, WantsAccount, AccountBusy;
     internal bool ModelTab {get{return !IsAccount&&Tab==Models;}}
     internal bool ListTab {get{return !IsAccount&&Tab==Sessions;}}
     internal int ItemCount {get{return ListTab?SessionCount:ModelCount;}}
@@ -152,7 +152,7 @@ internal sealed class Anchor {
     internal int Columns {get{return Period=="all"?26:IsAccount?(Period=="30"?10:7):Period=="30"?30:24;}}
     internal int Rows {get{return Period=="all"?7:IsAccount?(Period=="30"?3:1):Period=="30"?6:7;}}
     internal void Reset(){
-        IsAccount=WantsAccount=false;
+        IsAccount=WantsAccount=AccountBusy=false;
         VisibleList=null;pressedLink=null;OpenFailed=false;
         enter=leave=-1;WantsUpdate=InstallRequested=false;Mode=View.Closed;Hot=pressed=0;suppress=wasDown=false;Revision++;
     }
@@ -253,7 +253,7 @@ internal sealed class Anchor {
             case Link:
                 Mode=View.History;Tab=Overview;Page=0;enter=leave=-1;wasDown=false;break;
             case Back:
-                IsAccount=WantsAccount=false;
+                IsAccount=WantsAccount=AccountBusy=false;
                 Mode=View.Session;Tab=Overview;Page=0;enter=leave=-1;wasDown=false;break;
             case UpdateId:
                 if(!UpdateStatus.Busy){
@@ -263,7 +263,7 @@ internal sealed class Anchor {
                 break;
             case Quit: Quitting=true; break;
             case Close: Collapse();return;
-            case Local: IsAccount=WantsAccount=false;break;
+            case Local: IsAccount=WantsAccount=AccountBusy=false;break;
             case Account:
                 if(!IsAccount){IsAccount=WantsAccount=true;VisibleList=null;}
                 break;
@@ -271,7 +271,13 @@ internal sealed class Anchor {
             case Recent:case ByToken:case ByCost:Sort=id;Page=0;break;
             case Scope:IncludeBackground=!IncludeBackground;Page=0;break;
             case All:case Month:case Week:Period=id==All?"all":id==Month?"30":"7";Page=0;break;
-            case Refresh: if(IsAccount)WantsAccount=true;else WantsRefresh=true;break;
+            case Refresh:
+                if(IsAccount){
+                    // Coalesce clicks until a completed read has actually reached the screen.
+                    if(AccountBusy||WantsAccount)return;
+                    WantsAccount=true;
+                }else WantsRefresh=true;
+                break;
             case Prev:Page=Math.Max(0,Page-1);break;
             case Next:if((Page+1)*PageSize<ItemCount)Page++;break;
             default:return;

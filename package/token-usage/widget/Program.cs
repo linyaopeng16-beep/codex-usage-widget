@@ -11,7 +11,8 @@ using System.Windows.Forms;
 
 internal sealed class Reader<T> : IDisposable where T : class, new() {
     private readonly string script;
-    public Reader(string name){script=name;}
+    readonly int timeout;
+    public Reader(string name,int timeoutMs=90000){script=name;timeout=timeoutMs;}
     public bool Busy {get{return Volatile.Read(ref busy)!=0;}}
     private Process child;
     private string previous;
@@ -49,7 +50,7 @@ internal sealed class Reader<T> : IDisposable where T : class, new() {
                 p.StandardInput.WriteLine(query);
                 p.StandardInput.Flush();
                 var task=p.StandardOutput.ReadLineAsync();
-                if(!task.Wait(90000))throw new TimeoutException();
+                if(!task.Wait(timeout))throw new TimeoutException();
                 string line=task.Result;
                 if(String.IsNullOrEmpty(line) || line.Length>2097152)throw new InvalidDataException();
                 if(line!=previous) {
@@ -148,7 +149,7 @@ internal sealed class MeterContext : ApplicationContext {
     private readonly Reader<Reading> reader=new Reader<Reading>("meter_server.py");
     private readonly Reader<History> history=new Reader<History>("history.py");
     // Keep account snapshots separate from local history, its disk cache and its refresh timer.
-    private readonly Reader<AccountUsage> account=new Reader<AccountUsage>("account.py");
+    private readonly Reader<AccountUsage> account=new Reader<AccountUsage>("account.py",18000);
     private readonly HistoryState stats=new HistoryState(HistoryState.CacheFile);
     private readonly Reading waiting=new Reading();
     private readonly EventWaitHandle visible=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\CodexUsageWidget.Visible");
@@ -179,7 +180,7 @@ internal sealed class MeterContext : ApplicationContext {
     private void Conceal(){
         if(shown){
             Desktop.Hide(bubble.Handle);
-            shown=details=false;visible.Reset();anchor.Reset();
+            shown=details=false;visible.Reset();anchor.Reset();renderedAccount=null;
         }
         timer.Interval=380;
     }
@@ -198,6 +199,7 @@ internal sealed class MeterContext : ApplicationContext {
             }
             var prior=anchor.Location;
             anchor.Update(area,scale,Desktop.Mouse,now,anchor.Pinned && Bubble.ButtonDown);
+            if(!anchor.IsAccount)renderedAccount=null;
             bool opening=anchor.SessionVisible&&!details;
             details=anchor.SessionVisible;
             var current=reader.Current;
@@ -216,7 +218,7 @@ internal sealed class MeterContext : ApplicationContext {
             // During a scan, let the UI change tabs freely and send the newest key once idle.
             string desired=open&&anchor.ListTab?anchor.ListKey:null;
             if(!history.Busy){
-                bool scan=lastScan<0 || (open && (now-lastScan>=30000 || anchor.WantsRefresh ||
+                bool scan=lastScan<0 || (remote&&now-lastScan>=30000) || (open && (now-lastScan>=30000 || anchor.WantsRefresh ||
                     (stats.Current==null && now-lastScan>8000)));
                 if(scan || (desired!=null&&requestedList!=desired)){
                     if(scan)lastScan=now;
@@ -228,9 +230,12 @@ internal sealed class MeterContext : ApplicationContext {
             var data=reader.Current??waiting;
             bool changed=stats.Accept(history.Current);
             if(stats.Live&&!wasLoaded){loaded.Set();wasLoaded=true;}
-            var snapshot=open?stats.Current:null;
+            // Only a live, error-free local total may be used for the same-day comparison.
+            var snapshot=open||(remote&&stats.Live&&stats.Current.errors==0)?stats.Current:null;
             bool updating=remote?(anchor.WantsAccount||account.Busy):(open&&history.Busy);
-            var usage=remote&&!updating?account.Current:null;
+            anchor.AccountBusy=remote&&updating;
+            // Reuse the visible result only during a refresh of this same open view.
+            var usage=remote?(updating?renderedAccount:account.Current):null;
             bool repaint=!shown||lastRevision!=anchor.Revision||data!=rendered||
                          renderedHistory!=snapshot||renderedAccount!=usage||busy!=updating||(open&&changed);
             if(repaint){
