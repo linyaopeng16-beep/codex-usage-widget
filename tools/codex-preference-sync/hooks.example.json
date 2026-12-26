@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"__PYTHON_EXE__\" -I -B -X utf8 \"__HOOK_PATH__\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

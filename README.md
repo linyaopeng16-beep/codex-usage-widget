@@ -96,6 +96,10 @@
 3. 将源代码与这三个文件在同一个提交中推送到 `main`，再将 `docs` 内容同步到 `gh-pages` 根目录。不要覆盖旧版本的 EXE。客户端从固定仓库地址读取清单，文件名由版本号生成。仅提交源代码或创建 GitHub Release 不会触发升级提示。
 4. 可在发布前用 `.\setup\VerifyUpgrade.ps1` 运行回滚测试。使用 `.\setup\RunMigrationTest.ps1 -OldInstaller <旧版绝对路径> -Installer <新版绝对路径>` 验证隔离升级。两个测试只使用临时目录及模拟窗口。
 
+## 独立工具
+
+[Codex 本机偏好与全局指令同步](tools/codex-preference-sync/) 将长期偏好单独保存，并在对话继续时检查全局指令是否更新。需单独配置，挂件安装包和自动更新均不包含此工具。
+
 ## 致谢
 
 用量统计的思路参考了 [tytso/codex-token-usage](https://github.com/tytso/codex-token-usage)。Windows 发行版使用独立实现的本地统计模块，不需要安装或联网拉取上游插件。

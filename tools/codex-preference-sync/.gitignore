@@ -1,0 +1,10 @@
+# Only publish source, documentation and blank templates.
+*
+!.gitignore
+!README.md
+!ld_memory_sync.py
+!ld_rule_sync.py
+!ld_preferences_hook.py
+!AGENTS.example.md
+!ld_preferences.example.md
+!hooks.example.json
