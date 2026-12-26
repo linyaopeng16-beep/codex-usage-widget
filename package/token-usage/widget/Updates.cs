@@ -6,12 +6,14 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
 internal sealed class UpdateInfo {
     public string version {get;set;}
     public string sha256 {get;set;}
     public int bytes {get;set;}
+    internal bool FromMirror; // Set locally, never taken from the manifest.
     internal string FileName {get{return "Codex-Meter-v"+version+"-win-x64.exe";}}
     internal static Version ParseVersion(string s) {
         if(s==null||!Regex.IsMatch(s,@"\A(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z"))
@@ -40,6 +42,7 @@ internal sealed class UpdateInfo {
 internal sealed class UpdateAgent {
     internal const string Primary="https://linyaopeng16-beep.github.io/codex-usage-widget/";
     internal const string Mirror="https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/";
+    const int CheckTimeoutMs=6500;
     internal static readonly string Local=ReadVersion();
     internal static string ReadVersion(){
         string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","VERSION");
@@ -72,8 +75,8 @@ internal sealed class UpdateAgent {
         req.UserAgent="CodexMeter-Windows";
         req.AllowAutoRedirect=false;
         req.UseDefaultCredentials=false;
-        req.Timeout=installer?20000:6500;
-        req.ReadWriteTimeout=installer?15000:6500;
+        req.Timeout=installer?20000:CheckTimeoutMs;
+        req.ReadWriteTimeout=installer?15000:CheckTimeoutMs;
         req.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
         using(var response=(HttpWebResponse)req.GetResponse()) {
             if(response.StatusCode!=HttpStatusCode.OK || response.ContentLength>cap ||
@@ -92,16 +95,34 @@ internal sealed class UpdateAgent {
             }
         }
     }
-    internal static UpdateInfo Check(){
-        foreach(string host in new[]{Primary,Mirror}){
-            try{
-                using(var s=new MemoryStream()){
-                    Fetch(host+"latest.json",s,4096,false,null);
-                    return UpdateInfo.Parse(Encoding.UTF8.GetString(s.ToArray()));
-                }
-            }catch(WebException){}catch(IOException){}
+    static string ReadManifest(string host){
+        using(var s=new MemoryStream()){
+            Fetch(host+"latest.json",s,4096,false,null);
+            return Encoding.UTF8.GetString(s.ToArray());
         }
+    }
+    static UpdateInfo TryRead(string host,Func<string,string> read){
+        try{
+            var info=UpdateInfo.Parse(read(host));
+            info.FromMirror=host==Mirror;
+            return info;
+        }catch(Exception){return null;} // A failed request or invalid JSON only excludes this host.
+    }
+    internal static UpdateInfo Check(){return Check(ReadManifest,CheckTimeoutMs);}
+    internal static UpdateInfo Check(Func<string,string> read,int timeoutMs){
+        // A valid response may be stale. Give both hosts the same time budget.
+        var pagesTask=Task.Factory.StartNew(()=>TryRead(Primary,read));
+        var rawTask=Task.Factory.StartNew(()=>TryRead(Mirror,read));
+        Task.WaitAll(new Task[]{pagesTask,rawTask},timeoutMs);
+        var pages=pagesTask.IsCompleted?pagesTask.Result:null;
+        var raw=rawTask.IsCompleted?rawTask.Result:null;
+        if(raw!=null&&(pages==null||raw.NewerThan(pages.version)))return raw;
+        if(pages!=null)return pages;
         throw new IOException("Update service unavailable");
+    }
+    internal static void Download(UpdateInfo info,Action<string> fetch){
+        try{fetch((info.FromMirror?Mirror:Primary)+info.FileName);}
+        catch(WebException){fetch((info.FromMirror?Primary:Mirror)+info.FileName);}
     }
 
     // Called from the existing window timer only. Network and disk work never run on that thread.
@@ -147,16 +168,13 @@ internal sealed class UpdateAgent {
         Process child=null;
         try{
             using(var s=new FileStream(file,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None)){
-                foreach(string host in new[]{Primary,Mirror}){
+                Download(info,delegate(string url){
                     s.SetLength(0);s.Position=0;
-                    try{
-                        Fetch(host+info.FileName,s,info.bytes,true,delegate(int n){
-                            if(disposed)throw new OperationCanceledException();
-                            state=new State("下载中 "+n+"%",info.version,true);
-                        });
-                        break;
-                    }catch(WebException){if(host==Mirror)throw;}
-                }
+                    Fetch(url,s,info.bytes,true,delegate(int n){
+                        if(disposed)throw new OperationCanceledException();
+                        state=new State("下载中 "+n+"%",info.version,true);
+                    });
+                });
                 s.Flush();
             }
             state=new State("正在校验",info.version,true);

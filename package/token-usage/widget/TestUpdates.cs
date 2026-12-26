@@ -1,7 +1,9 @@
 using System;
 using System.IO;
+using System.Net;
 using System.Text;
 using System.Security.Cryptography;
+using System.Threading;
 using System.Web.Script.Serialization;
 
 internal static class TestUpdates {
@@ -9,6 +11,43 @@ internal static class TestUpdates {
     static void Reject(string input){
         try{UpdateInfo.Parse(input);}catch(Exception){return;}
         throw new Exception("Invalid update feed accepted");
+    }
+    static void CheckSources(string current){
+        string stale=current.Replace("1.10.0","1.9.0");
+        foreach(bool newerOnRaw in new[]{false,true}){
+            string first=newerOnRaw?UpdateAgent.Mirror:UpdateAgent.Primary;
+            string second=newerOnRaw?UpdateAgent.Primary:UpdateAgent.Mirror;
+            var best=UpdateAgent.Check(host=>host==first?current:stale,2000);
+            Assert(best.version=="1.10.0"&&best.FromMirror==newerOnRaw);
+            int calls=0;
+            UpdateAgent.Download(best,delegate(string url){
+                Assert(url==(calls==0?first:second)+best.FileName);
+                if(++calls==1)throw new WebException();
+            });
+            Assert(calls==2);
+        }
+        var tie=UpdateAgent.Check(host=>current,2000);
+        Assert(!tie.FromMirror);
+        int downloads=0;
+        UpdateAgent.Download(tie,url=>{Assert(url==UpdateAgent.Primary+tie.FileName);downloads++;});
+        Assert(downloads==1);
+        Assert(UpdateAgent.Check(host=>host==UpdateAgent.Primary?"{":current,2000).FromMirror);
+        Assert(!UpdateAgent.Check(host=>{
+            if(host==UpdateAgent.Mirror)throw new WebException();
+            return current;
+        },2000).FromMirror);
+        try{UpdateAgent.Check(host=>"{}",2000);throw new Exception("Both invalid feeds accepted");}
+        catch(IOException){}
+        using(var release=new ManualResetEvent(false)){
+            try{
+                var valid=UpdateAgent.Check(host=>{
+                    if(host==UpdateAgent.Primary)release.WaitOne(3000);
+                    return current;
+                },500);
+                Assert(valid.FromMirror);
+            }finally{release.Set();}
+        }
+        Console.WriteLine("Dual feeds: newer version, tie, invalid/unavailable hosts, timeout and download fallback OK");
     }
     static int Main(string[] args){
         try{
@@ -21,6 +60,7 @@ internal static class TestUpdates {
             string hash;
             using(var h=SHA256.Create())hash=BitConverter.ToString(h.ComputeHash(payload)).Replace("-","").ToLowerInvariant();
             var data=new JavaScriptSerializer().Serialize(new {version="1.10.0",sha256=hash,bytes=payload.Length});
+            CheckSources(data);
             var info=UpdateInfo.Parse(data);
             Assert(info.NewerThan("1.2.1")&&!info.NewerThan("1.10.0")&&!info.NewerThan("2.0.0"));
             Assert(info.FileName=="Codex-Meter-v1.10.0-win-x64.exe");
