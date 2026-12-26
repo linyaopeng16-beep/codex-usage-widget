@@ -27,6 +27,7 @@ class HistoryTests(unittest.TestCase):
     def setUp(self):
         self.versions = {A: 1, B: 1}
         self.reads = []
+        self.ids = {}
         self.rows = {A: [row("shared", 0, 50), row("week", 6, 20), row("month", 29, 40)],
                      B: [row("shared", 0, 50), row("old", 182, 30, "missing")]}
         self.enterContext(patch.object(h.dash, "sources", lambda home: sorted(self.versions)))
@@ -35,7 +36,7 @@ class HistoryTests(unittest.TestCase):
         def files(paths, stats):
             self.reads.extend(paths)
             for path in paths:
-                tx = dict(path=path, thread_id="hidden-"+path.name, records=self.rows[path])
+                tx = dict(path=path, thread_id=self.ids.get(path,"hidden-"+path.name), records=self.rows[path])
                 yield tx, Counter({NOW.date().isoformat(): 1}), []
         self.enterContext(patch.object(h.dash, "read_files", files))
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -145,6 +146,55 @@ class HistoryTests(unittest.TestCase):
         for invalid in ("list", "list all recent all -1", "list 3 recent all 0",
                         "refresh all money user 1", "list all cost bad 1", "bogus"):
             self.assertFalse(self.worker.command(invalid)["ok"])
+
+    def test_jump_targets_follow_the_row_and_never_enter_summary(self):
+        self.rows.clear()
+        self.versions.clear()
+        ids = [f"12345678-1234-7123-8123-{i:012x}" for i in range(8)]
+        for i, tid in enumerate(ids):
+            p = Path(f"source-{i}.jsonl")
+            self.versions[p] = 1
+            self.ids[p] = tid
+            self.rows[p] = [row(f"call-{i}", i, 100 + i)]
+        self.metadata([(tid, "同名", None, "user", "gpt", None) for tid in ids])
+        with sqlite3.connect(self.home / "state_5.sqlite") as db:
+            db.execute("ALTER TABLE threads ADD COLUMN archived DEFAULT 0")
+            db.execute("UPDATE threads SET archived=1 WHERE id=?", (ids[-1],))
+        db.close()
+        self.worker.refresh(NOW)
+        for order in ("tokens", "recent", "cost"):
+            data = [self.worker.command(f"list all {order} user {i}") for i in range(2)]
+            rows = [r for item in data for r in item["listing"]["rows"]]
+            self.assertEqual(len(rows), len(ids))
+            self.assertEqual({r["title"] for r in rows}, {"同名"})
+            self.assertEqual({r["threadId"] for r in rows}, set(ids))
+            for r in rows:
+                self.assertEqual(r["threadId"], ids[r["tokens"] - 100])
+                self.assertEqual(r["archived"], r["threadId"] == ids[-1])
+            for item in data:
+                page = item.pop("listing")
+                self.assertEqual(item, self.worker.report)
+                for tid in set(ids) - {r["threadId"] for r in page["rows"]}:
+                    self.assertNotIn(tid, json.dumps(page))
+        for report in (self.worker.report, self.worker.snapshot):
+            encoded = json.dumps(report)
+            self.assertNotIn("threadId", encoded)
+            self.assertNotIn(ids[0].split("-")[0], encoded)
+
+    def test_no_jump_for_invalid_or_unindexed_ids_and_background_work(self):
+        valid = "12345678-1234-7123-8123-000000000001"
+        bad = [valid + "?view=review", valid + "/other", "hidden.jsonl", "00000000-0000-0000-0000-000000000000"]
+        self.metadata([(valid,"task",None,"subagent","gpt",None)]
+                      + [(tid,"invalid",None,"user","gpt",None) for tid in bad])
+        for other in bad + [valid[:-1] + "2"]:
+            self.ids.update({A:valid, B:other})
+            for p in self.versions:
+                self.versions[p] += 1
+            self.worker.refresh(NOW)
+            listing = self.worker.command("list all recent all 0")["listing"]
+            self.assertEqual([r["kind"] for r in listing["rows"]], ["agent","user"])
+            self.assertNotIn("threadId", json.dumps(listing))
+            self.assertNotIn(other, json.dumps(listing))
 
     def test_sidebar_id_priority_archive_and_rename(self):
         a,b = "hidden-a.jsonl","hidden-b.jsonl.zst"

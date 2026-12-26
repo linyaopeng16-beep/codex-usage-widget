@@ -59,6 +59,7 @@ internal static class TestMeter {
         Click(a,Anchor.Sessions);
         Check(a.ListTab&&a.ListKey=="all recent user 0","default conversation list");
         a.SessionCount=13;a.SessionRows=6;
+        CheckConversationClick(r,s);
         Click(a,Anchor.Next);
         Check(a.Page==1&&a.ListKey=="all recent user 1","list next");
         Check(a.Wheel(Center(a.Panel),-120)&&a.Page==2,"list wheel");
@@ -167,6 +168,40 @@ internal static class TestMeter {
         Check(new HistoryState(null).Current==null,"no cache");
         Console.WriteLine("Corrupt, expired, incomplete, restore, failure and retry OK");
     }
+    static void CheckConversationClick(Rectangle area,float scale){
+        var a=new Anchor{Mode=View.History,Tab=Anchor.Sessions,SessionRows=3,SessionCount=10};
+        a.Update(area,scale,Point.Empty,100,false);
+        const string one="00000000-0000-4000-8000-000000000001",two="00000000-0000-4000-8000-000000000002";
+        var normal=new SessionRow{kind="user",title="same",threadId=one};
+        var archive=new SessionRow{kind="user",title="same",threadId=two,archived=true};
+        var agent=new SessionRow{kind="agent",title="same",threadId=one};
+        var rows=new[]{normal,archive,agent};
+        a.VisibleList=new SessionList{key=a.ListKey,rows=rows,total=10};
+        int count=0;
+        bool handled=false;
+        string received=null;
+        a.OpenThread=delegate(string uri){received=uri;count++;return handled;};
+        Func<int,Point> row=i=>new Point(a.Panel.Left+(int)(390*a.Scale),a.Panel.Top+(int)((82+i*34)*a.Scale));
+        foreach(var invalid in new[]{null,"","../../foo",one+"?query=a",one+"\n",Guid.Empty.ToString("D"),"https://example.org/"}){
+            normal.threadId=invalid;a.Press(row(0));a.Release(row(0));
+        }
+        normal.threadId=one;
+        Check(a.LinkAt(Anchor.Row)=="codex://threads/"+one,"normal row link");
+        Check(a.LinkAt(Anchor.Row+2)==null&&a.LinkAt(Anchor.Row+3)==null,"background and unused row");
+        a.Press(row(2));a.Release(row(2));
+        a.Press(row(0));a.Release(row(1));
+        a.Press(row(1));a.Cancel();a.Release(row(1));
+        a.Press(row(1));rows[1]=normal;a.Release(row(1));rows[1]=archive;
+        a.Press(row(1));a.Wheel(Center(a.Panel),-120);a.Release(row(1));
+        a.Press(row(1));a.Release(row(1));
+        Check(a.Page==1&&count==0,"changed page / changed thread / invalid click");
+        a.Wheel(Center(a.Panel),120);
+        a.Press(row(0));a.Release(row(0));
+        Check(count==1&&received=="codex://threads/"+one&&a.OpenFailed&&a.ListTab&&a.Pinned,"failed launch keeps list");
+        handled=true;
+        a.Press(row(1));a.Release(row(1));a.Release(row(1));
+        Check(count==2&&received=="codex://threads/"+two&&a.Mode==View.Closed&&!a.OpenFailed,"archived click, same title, only once");
+    }
     static void CheckListCache(){
         var today=DateTime.Today;
         var h=new History{ok=true,today=today.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),stamp="12:00",
@@ -174,14 +209,15 @@ internal static class TestMeter {
             hours=Enumerable.Range(0,30).ToDictionary(i=>i.ToString(),i=>new long[24]),
             periods=new[]{"all","30","7"}.ToDictionary(k=>k,k=>new Summary{models=new ModelInfo[0]})};
         var page=new SessionList{key="all recent user 0",total=1,rows=new[]{new SessionRow{
-            title="private-session-marker",updated="2026-01-01 09:10",kind="user",tokens=15000,cost=.13}}};
+            title="private-session-marker",threadId="00000000-0000-4000-8000-000000000001",updated="2026-01-01 09:10",kind="user",tokens=15000,cost=.13}}};
         h.listing=page;
         var raw=new JavaScriptSerializer().Serialize(h);
         Check(raw.Contains("private-session-marker"),"wire includes visible page");
         var path=Path.Combine(Path.GetTempPath(),"meter-cache-"+Guid.NewGuid().ToString("N")+".json");
         try {
             HistoryState.Save(path,h);
-            Check(!File.ReadAllText(path).Contains("private-session-marker"),"no disk session data");
+            var cached=File.ReadAllText(path);
+            Check(!cached.Contains("private-session-marker")&&!cached.Contains("threadId")&&!cached.Contains(page.rows[0].threadId),"no disk session data");
             var state=new HistoryState(path);
             Check(state.Current!=null&&state.Current.listing==null,"cache still valid");
         }finally{if(File.Exists(path))File.Delete(path);}

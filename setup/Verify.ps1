@@ -62,10 +62,10 @@ db.close()
     if ($LASTEXITCODE -or $pages.Count -ne 3) { throw 'Session list IPC failed' }
     foreach ($index in 0,1) {
         $page = ($pages[$index] | ConvertFrom-Json).listing
-        if ($page.total -ne 1 -or $page.rows[0].title -ne 'Demo session' -or $page.rows[0].tokens -ne 130 -or
+        if ($page.total -ne 1 -or $page.rows[0].threadId -ne $env:CODEX_THREAD_ID -or $page.rows[0].title -ne 'Demo session' -or $page.rows[0].tokens -ne 130 -or
             $page.rows[0].cost -le 0 -or $page.rows[0].cost -ne $report.periods.all.cost) { throw 'Session list amounts' }
     }
-    if ($pages[2] -match 'listing|Demo session') { throw 'Summary contained private session metadata' }
+    if ($pages[2] -match 'listing|threadId|Demo session') { throw 'Summary contained private session metadata' }
     Write-Output 'Session title, sort, cost and separate summary OK'
     $now = '12345' | & $python @opt (Join-Path $target 'widget\meter_server.py')
     if ($LASTEXITCODE -or !$now) { throw 'Session reader failed' }

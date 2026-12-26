@@ -161,6 +161,11 @@ internal sealed class MeterContext : ApplicationContext {
     private int lastRevision;
     private string requestedList;
     public MeterContext(){
+        anchor.OpenThread=delegate(string uri){
+            if(host==IntPtr.Zero || Desktop.Foreground!=host || !Desktop.OpenThread(uri))return false;
+            next=0;
+            return true;
+        };
         bubble=new Bubble(anchor);
         bubble.Quit=delegate {ExitThread();};
         bubble.Changed=delegate {Tick(null,EventArgs.Empty);};

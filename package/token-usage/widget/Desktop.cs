@@ -71,6 +71,13 @@ internal static class Desktop {
         area=Rectangle.Intersect(area,screen);
         return area.Width>=255*scale && area.Height>=290*scale;
     }
+    internal static bool OpenThread(string uri) {
+        try {
+            using(Process.Start(new ProcessStartInfo(uri){UseShellExecute=true,ErrorDialog=false})){}
+            return true;
+        } catch(Win32Exception){return false;}
+          catch(InvalidOperationException){return false;}
+    }
     internal static void Hide(IntPtr handle){ ShowWindow(handle,0); }
     internal static void Position(IntPtr handle,Point pos) {
         // SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER
@@ -127,12 +134,24 @@ internal sealed class Anchor {
     private long enter=-1,leave=-1;
     private bool suppress,wasDown;
     private int pressed;
+    private string pressedLink;
+    internal SessionList VisibleList;
+    internal Func<string,bool> OpenThread;
+    internal bool OpenFailed;
+    internal string LinkAt(int hit) {
+        int i=hit-Row;
+        if(i<0 || i>=SessionRows || Mode!=View.History || !ListTab ||
+           VisibleList==null || VisibleList.key!=ListKey || VisibleList.rows==null ||
+           i>=VisibleList.rows.Length || VisibleList.rows[i]==null)return null;
+        return VisibleList.rows[i].ThreadLink;
+    }
     private static int Px(int value,float s){return (int)Math.Ceiling(value*s);}
     internal Point Location {get{return Mode==View.Closed?Badge.Location:Panel.Location;}}
     internal Size Size {get{return new Size(Badge.Right-Location.X,Badge.Bottom-Location.Y);}}
     internal int Columns {get{return Period=="all"?26:Period=="30"?30:24;}}
     internal int Rows {get{return Period=="30"?6:7;}}
     internal void Reset(){
+        VisibleList=null;pressedLink=null;OpenFailed=false;
         enter=leave=-1;WantsUpdate=InstallRequested=false;Mode=View.Closed;Hot=pressed=0;suppress=wasDown=false;Revision++;
     }
     private void Collapse(){ Reset();suppress=true; }
@@ -195,14 +214,24 @@ internal sealed class Anchor {
         if(Mode!=View.History||!(ListTab||ModelTab)||!Panel.Contains(p)||delta==0)return false;
         int end=Math.Max(0,(ItemCount-1)/PageSize);
         int to=Math.Min(end,Math.Max(0,Page-Math.Sign(delta)));
-        if(to!=Page){Page=to;Hot=pressed=0;Revision++;}
+        if(to!=Page){Page=to;Hot=0;Cancel();OpenFailed=false;Revision++;}
         return true;
     }
-    internal void Press(Point p){pressed=Hit(p);}
-    internal void Cancel(){pressed=0;}
+    internal void Press(Point p){pressed=Hit(p);pressedLink=LinkAt(pressed);}
+    internal void Cancel(){pressed=0;pressedLink=null;}
     internal void Release(Point p){
-        int id=pressed;pressed=0;
+        int id=pressed;
+        string link=pressedLink;
+        Cancel();
         if(id==0||id!=Hit(p))return;
+        // A background refresh can reorder rows while the button is held.
+        if(id>=Row){
+            if(link==null || link!=LinkAt(id) || OpenThread==null)return;
+            if(OpenThread(link))Collapse();
+            else {OpenFailed=true;Revision++;}
+            return;
+        }
+        OpenFailed=false;
         switch(id){
             case BadgeId:
                 if(Pinned){Collapse();return;}
@@ -271,7 +300,7 @@ internal sealed class Bubble : NativeWindow, IDisposable {
     }
     internal Cursor CursorAt(Point pt) {
         int id=anchor.Hit(pt);
-        return id>0&&id<Anchor.Cell?Cursors.Hand:Cursors.Arrow;
+        return (id>0&&id<Anchor.Cell)||anchor.LinkAt(id)!=null?Cursors.Hand:Cursors.Arrow;
     }
     protected override void WndProc(ref Message msg) {
         switch(msg.Msg){

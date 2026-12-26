@@ -60,6 +60,16 @@ internal sealed class Summary {
 internal sealed class SessionRow {
     public string title {get;set;}
     public bool archived {get;set;}
+    public string threadId {get;set;}
+    // Only this fixed local URI can ever be passed to the OS.
+    internal string ThreadLink {
+        get {
+            Guid id;
+            if(kind!="user" || threadId==null || threadId.Length!=36 ||
+               !Guid.TryParseExact(threadId,"D",out id) || id==Guid.Empty)return null;
+            return "codex://threads/"+id.ToString("D");
+        }
+    }
     public string updated {get;set;}
     public string kind {get;set;}
     public long tokens {get;set;}

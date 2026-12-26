@@ -33,7 +33,8 @@ internal static partial class Design {
         using(var pen=new Pen(rc,1.4f))g.DrawArc(pen,247.5f,14.5f,11,11,9,315);
         Stroke(g,rc,1.4f,P(254,17),P(258,17),P(258,13));
         string stamp=valid?(h.today==DateId(DateTime.Today)?h.stamp:h.today.Substring(5).Replace('-','/')):"";
-        if(updating)T(g,"更新中",269,20,55,11.8f,Quiet);
+        if(a.ListTab&&a.OpenFailed)T(g,"打开失败",269,20,55,11.8f,C(0xFFCC90));
+        else if(updating)T(g,"更新中",269,20,55,11.8f,Quiet);
         else if(failed)T(g,"刷新失败",269,20,55,11.8f,C(0xFFCC90));
         else if(valid&&h.errors>0)T(g,h.errors+" 条异常",269,20,55,11.8f,C(0xFFCC90));
         else if(valid&&a.Hot==Anchor.Refresh)T(g,stamp,269,20,55,12,Dim);
@@ -45,6 +46,7 @@ internal static partial class Design {
         Stroke(g,xc,1.45f,P(455,16),P(463,24));Stroke(g,xc,1.45f,P(455,24),P(463,16));
         if(a.ListTab){
             var page=valid&&h.listing!=null&&h.listing.key==a.ListKey?h.listing:null;
+            a.VisibleList=page;
             SessionsPanel(g,a,page,failed&&!updating);
             return;
         }
@@ -196,7 +198,12 @@ internal static partial class Design {
             else if(item.kind=="other")meta+=" · 其他";
             else if(item.archived)meta+=" · 已归档";
             if(item.cost.HasValue&&item.unpriced>0)meta+=" · 部分未计价";
-            T(g,item.title,16,y+10,210,13.3f,Ink);
+            bool link=j==hover&&item.ThreadLink!=null;
+            T(g,item.title,16,y+10,link?189:210,13.3f,link?Blue:Ink);
+            if(link){
+                Stroke(g,Blue,1.25f,P(209,y+15),P(217,y+7));
+                Stroke(g,Blue,1.25f,P(210,y+7),P(217,y+7),P(217,y+14));
+            }
             T(g,meta,16,y+25,210,10.8f,Quiet,0,Body);
             T(g,Count(item.tokens),229,y+17,108,13.8f,Blue,2,Latin);
             T(g,Money(item.cost,item.unpriced),342,y+17,122,item.cost.HasValue?13.8f:12.5f,

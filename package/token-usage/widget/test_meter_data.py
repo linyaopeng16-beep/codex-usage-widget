@@ -110,12 +110,13 @@ class MeterTests(unittest.TestCase):
         with patch.object(md.tu, "_state_db_query", lambda _,sql,p: list(db.execute(sql,p))):
             for request, index, source in [({}, 1, "recent"), ({"title":"same"}, 1, "recent"),
                                            ({"title":"0"}, 0, "title"), ({"thread":ids[0]}, 0, "id"),
-                                           ({"title":"no match"}, 1, "recent")]:
+                                           ({"title":"no match"}, 1, "recent"),
+                                           ({"title":"4"}, 1, "recent"), ({"thread":ids[4]}, 4, "id")]:
                 result = meter.query(request)
                 self.assertEqual((result["thread"], result["source"]), (ids[index], source))
                 self.assertNotIn("title", result)
                 self.assertNotIn("path", result)
-            for tid in ["../bad", ids[2], ids[3], ids[4]]:
+            for tid in ["../bad", ids[2], ids[3]]:
                 self.assertEqual(meter.query({"thread":tid}), {"ok": False})
 
 
@@ -151,6 +152,12 @@ class RolloutPathTests(unittest.TestCase):
         self.check_usage(self.path)
         if sys.platform == "win32":
             self.check_usage("\\\\?\\" + str(self.path))
+
+    def test_archived_compressed_sibling_and_id(self):
+        archived = self.home / "archived_sessions" / self.path.name
+        self.write(archived.with_suffix(".jsonl.zst"))
+        self.check_usage(archived)
+        self.assertFalse(self.query(archived.with_name(self.other+".jsonl"))["ok"])
 
     def test_compressed_sibling_and_explicit_path(self):
         compressed = self.path.with_suffix(".jsonl.zst")

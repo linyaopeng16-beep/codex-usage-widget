@@ -31,13 +31,16 @@ def _file_id(path):
 
 
 def _thread_file(home, filename, ident):
-    """Accept only this user's rollout with an exact UUID under sessions/."""
+    """Accept only an exact UUID under a local Codex session directory."""
     # Windows records both C:\... and \\?\C:\... . Normalize *drive paths*
     # before the existing containment check. Do not rewrite device or UNC names.
     if re.match(r"^\\\\\?\\[A-Za-z]:\\", filename):
         filename = filename[4:]
     root = home / "sessions"
     path = tu._resolve_within(Path(filename), root)
+    if not path:
+        root = home / "archived_sessions"
+        path = tu._resolve_within(Path(filename), root)
     if not path or _file_id(path) != ident:
         return None
 
@@ -221,13 +224,16 @@ class Meter:
         # session_index includes archived threads. The live state DB also distinguishes
         # foreground user chats from the much more numerous review and agent jobs.
         sql = """SELECT id, rollout_path, (name=? OR title=?) FROM threads
-                 WHERE archived=0 AND thread_source='user'
+                 WHERE thread_source='user'
                    AND (originator IS NULL OR originator='Codex Desktop')
                    AND coalesce(model, '')!='codex-auto-review'"""
         params = (title, title)
         if tid:
             sql += " AND id=?"
             params += (tid,)
+        else:
+            # Only an exact local route may select an archived conversation.
+            sql += " AND archived=0"
         rows = tu._state_db_query(self.home, sql+" ORDER BY updated_at_ms DESC", params)
         matched = [row for row in rows if title and row[2]]
         source = "id" if tid else "title" if len(matched) == 1 else "recent"

@@ -57,7 +57,7 @@ def _display_name(value):
     return ""
 
 
-def _metadata(home, groups):
+def _metadata(home, groups, targets=None):
     """Resolve the desktop name by ID. No transcript or message body lookup."""
     if not groups:
         return {}
@@ -84,6 +84,10 @@ def _metadata(home, groups):
         for tid, name, title, duplicate, source, model, hidden, files, image in dash.tu._state_db_query(home, sql, ()):
             if tid not in groups:
                 continue
+            # Only desktop-indexed threads can be opened, never a filename fallback.
+            if (targets is not None and isinstance(tid, str) and re.fullmatch(dash.tu._UUID_RE_TEXT, tid)
+                    and tid != "00000000-0000-0000-0000-000000000000"):
+                targets.add(tid)
             names[tid] = _display_name(name)
             if hidden == 1:
                 archived.add(tid)
@@ -151,7 +155,7 @@ def _price(cost, calls, unpriced):
     return round(cost, 6) if calls > unpriced else None
 
 
-def _listing(groups, labels, order, scope):
+def _listing(groups, labels, order, scope, targets):
     rows = []
     tokens = calls = unpriced = 0
     cost = 0.0
@@ -163,9 +167,12 @@ def _listing(groups, labels, order, scope):
         calls += group["calls"]
         unpriced += group["unpriced"]
         cost += group["cost"]
-        rows.append(dict(title=title, kind=kind, archived=archived, updated=group["updated"],
-                         tokens=group["tokens"], unpriced=group["unpriced"],
-                         cost=_price(group["cost"], group["calls"], group["unpriced"])))
+        row = dict(title=title, kind=kind, archived=archived, updated=group["updated"],
+                   tokens=group["tokens"], unpriced=group["unpriced"],
+                   cost=_price(group["cost"], group["calls"], group["unpriced"]))
+        if kind == "user" and tid in targets:
+            row["threadId"] = tid.lower()
+        rows.append(row)
     rows.sort(key=lambda row: row["updated"], reverse=True)
     if order != "recent":
         # A known zero is distinct from an unknown price.
@@ -278,10 +285,11 @@ class History:
         if not self.report["ok"]:
             return self.report
         if self.labels is None:
-            self.labels = _metadata(self.home, self.groups["all"])
+            self.targets = set()
+            self.labels = _metadata(self.home, self.groups["all"], self.targets)
         key = (period, order, scope)
         if key != self.selection:
-            self.totals, self.rows = _listing(self.groups[period], self.labels, order, scope)
+            self.totals, self.rows = _listing(self.groups[period], self.labels, order, scope, self.targets)
             self.selection = key
         page = min(int(number), max(0, len(self.rows) - 1) // PAGE_SIZE)
         begin = page * PAGE_SIZE
