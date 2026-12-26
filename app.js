@@ -33,7 +33,7 @@ for(let i=0;i<46;i++){
 const art=$('#art'), image=$('#preview'), targets=$('#targets'), caption=$('#caption');
 let period='all', panel='session';
 for (const key of ['all','models','7','30','models7','models30','sessions','sessions7','sessions30','badge']){
- const img=new Image();img.src='img/'+key+'.png?v=1.3.0';
+ const img=new Image();img.src='img/'+key+'.png?v=1.3.1';
 }
 function show(next,filter){
  if(filter)period=filter;
@@ -44,7 +44,7 @@ function show(next,filter){
  const name=session?'会话明细':closed?'已收起，点击百分比重新打开':(period==='all'?'全部':'近 '+period+' 天')+(list?'会话列表':next==='models'?'模型统计':'热力图');
  const [w,h]=offer?[268,543]:session?[268,507]:closed?[65,26]:[480,343];
  image.width=w*2;image.height=h*2;
- image.src='img/'+file+'.png?v=1.3.0';
+ image.src='img/'+file+'.png?v=1.3.1';
  image.alt='Codex Meter 示例 · '+name;
  art.className='art'+(closed?' collapsed':session?'':' layout');
  targets.replaceChildren();
