@@ -33,7 +33,7 @@ for(let i=0;i<46;i++){
 const art=$('#art'), image=$('#preview'), targets=$('#targets'), caption=$('#caption');
 let period='all', panel='session';
 for (const key of ['all','models','7','30','models7','models30','sessions','sessions7','sessions30','badge']){
- const img=new Image();img.src='img/'+key+'.png?v=1.3.1';
+ const img=new Image();img.src='img/'+key+'.png?v=1.4.0';
 }
 function show(next,filter){
  if(filter)period=filter;
@@ -44,7 +44,7 @@ function show(next,filter){
  const name=session?'会话明细':closed?'已收起，点击百分比重新打开':(period==='all'?'全部':'近 '+period+' 天')+(list?'会话列表':next==='models'?'模型统计':'热力图');
  const [w,h]=offer?[268,543]:session?[268,507]:closed?[65,26]:[480,343];
  image.width=w*2;image.height=h*2;
- image.src='img/'+file+'.png?v=1.3.1';
+ image.src='img/'+file+'.png?v=1.4.0';
  image.alt='Codex Meter 示例 · '+name;
  art.className='art'+(closed?' collapsed':session?'':' layout');
  targets.replaceChildren();
@@ -71,10 +71,17 @@ function show(next,filter){
   action('全部',325,5,39,30,()=>show(panel,'all'));
   action('近 30 天',364,5,42,30,()=>show(panel,'30'));
   action('近 7 天',406,5,39,30,()=>show(panel,'7'));
+  if(list){
+   for(let row=0;row<6;row++){
+    action('模拟打开第 '+(row+1)+' 条会话',12,65+row*34,456,34,()=>{
+     show('badge');caption.textContent='已模拟收起挂件 · 安装后会在 Codex 中打开对应对话';
+    });
+   }
+  }
   action('关闭示例面板',445,6,29,28,()=>show('badge'));
  }
  action(closed?'打开明细':'收起演示挂件',w-65,h-26,65,26,()=>show(closed?'session':'badge'));
- caption.textContent=list?'示例数据 · 安装后可排序和翻页':offer?'升级演示 · 版本号为示例，点击不会安装':'示例数据 · '+(closed?'点击百分比重新打开':session?'点击切换预览':'可在面板内切换统计周期');
+ caption.textContent=list?'示例数据 · 点击任一会话，模拟跳转':offer?'升级演示 · 版本号为示例，点击不会安装':'示例数据 · '+(closed?'点击百分比重新打开':session?'点击切换预览':'可在面板内切换统计周期');
  document.querySelectorAll('[data-panel]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.panel===(offer?'session':next))));
 }
 document.querySelectorAll('[data-panel]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.panel)));
