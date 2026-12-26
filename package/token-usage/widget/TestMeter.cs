@@ -19,7 +19,7 @@ internal static class TestMeter {
     static Point Hit(Anchor a,int id){
         if(id==Anchor.BadgeId)return Center(a.Badge);
         Point p=Center(id>=Anchor.Cell?a.Tile(id-Anchor.Cell):Anchor.Button(id));
-        if(a.Mode==View.History&&id!=Anchor.Back&&id!=Anchor.Local&&id!=Anchor.Account&&id!=Anchor.Close&&id!=Anchor.Refresh)
+        if(a.Mode==View.History&&id!=Anchor.Back&&id!=Anchor.Local&&id!=Anchor.Account&&id!=Anchor.Devices&&id!=Anchor.Close&&id!=Anchor.Refresh)
             p.Y+=Anchor.Bar;
         if(id==Anchor.UpdateId)p=Center(a.UpdateButton);
         if(a.HasOffer&&(id==Anchor.Link||id==Anchor.Quit))p.Y+=36;
@@ -61,6 +61,7 @@ internal static class TestMeter {
         Click(a,Anchor.Sessions);
         Check(a.ListTab&&a.ListKey=="all recent user 0","default conversation list");
         CheckAccount(a);
+        CheckDevices(a);
         a.SessionCount=13;a.SessionRows=6;
         CheckConversationClick(r,s);
         Click(a,Anchor.Next);
@@ -126,6 +127,27 @@ internal static class TestMeter {
         Click(a,Anchor.Back);a.Update(r,s,away,5170,false);
         Check(a.SessionVisible&&a.HasOffer,"updates survive history");
         Click(a,Anchor.Quit);Check(a.Quitting,"exit from pinned details");
+    }
+    static void CheckDevices(Anchor a){
+        Click(a,Anchor.Devices);
+        Check(a.WantsDevices&&a.IsDevices&&!a.IsLocal&&!a.ListTab&&!a.IsAccount,"device tab isolation");
+        a.WantsDevices=false;
+        using(var art=Design.Render(a,new Reading(),null,false,false,null,new DeviceUsage{status="off"})){}
+        Check(!a.Linked&&a.Hit(Hit(a,Anchor.All))==0,"no date filters before setup");
+        Click(a,Anchor.ChooseFolder);Check(a.DeviceAction==Anchor.ChooseFolder,"picker action");a.DeviceAction=0;
+        var row=new DeviceRow{local=true,name="ABCDEF",last="01/02 03:04",today=5000000000L,total=7000000000L};
+        var data=new DeviceUsage{enabled=true,status="ready",devices=Enumerable.Repeat(row,8).ToArray(),total=row};
+        using(var art=Design.Render(a,new Reading(),null,true,false,null,data)){}
+        Click(a,Anchor.Refresh);
+        Check(!a.WantsDevices&&a.Hit(Hit(a,Anchor.Disconnect))==0,"busy sync coalesces clicks");
+        using(var art=Design.Render(a,new Reading(),null,false,false,null,data)){}
+        Click(a,Anchor.Next);Check(a.Page==1&&a.Wheel(Center(a.Panel),120)&&a.Page==0,"devices pagination");
+        Click(a,Anchor.Week);Check(a.Period=="7"&&!a.WantsDevices&&!a.WantsRefresh,"in-memory filter");
+        Click(a,Anchor.All);Click(a,Anchor.ChangeFolder);Check(a.DeviceAction==Anchor.ChangeFolder,"change action");
+        Click(a,Anchor.Disconnect);Check(a.DeviceAction==Anchor.Disconnect,"disconnect action");a.DeviceAction=0;
+        Click(a,Anchor.Refresh);Check(a.WantsDevices&&!a.WantsAccount&&!a.WantsRefresh,"isolated device refresh");
+        Click(a,Anchor.Account);Check(!a.IsDevices&&!a.WantsDevices&&a.IsAccount,"devices to account");
+        Click(a,Anchor.Local);Check(a.ListTab&&a.IsLocal,"restore local list from devices");
     }
     static void CheckAccount(Anchor a){
         Check(!a.IsAccount&&!a.WantsAccount,"local by default");
@@ -290,6 +312,7 @@ internal static class TestMeter {
         Console.WriteLine("Currency display, missing rates and rounding OK");
         CheckListCache();
         Console.WriteLine("Account/local switching, sparse days, period controls and refresh isolation OK");
+        Console.WriteLine("Multi-device setup, switching, pagination, refresh and disconnect controls OK");
         if(args.Length==1&&args[0]=="--layout")return;
         var d=new Reading{ok=true,model="gpt-6.3-astra",source="id",at="14:32:34",calls=177,used=187700,capacity=258400,
             ctxFresh=9600,ctxRead=177900,ctxOutput=200,duration=956.1,tokens=21008647,fresh=177900,read=20780647,write=0,output=50100,cost=11.7389,hit=99.15,tps=52.4,first=2.08,reasoning=9500};

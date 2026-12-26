@@ -1,6 +1,8 @@
 # Local runtime and generated data
 runtime.json
 history-v1.json*
+devices-v1*.json*
+CodexMeter/
 *.sqlite*
 *.jsonl
 *.jsonl.zst

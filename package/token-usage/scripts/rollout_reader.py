@@ -40,7 +40,7 @@ def read_line(stream):
     return head + (b"\n" if tail.endswith(b"\n") else b"")
 
 
-def accounting_lines(path, *, expected_id=None, messages=None, turns=None, stats=None):
+def accounting_lines(path, *, expected_id=None, messages=None, turns=None, stats=None, on_meta=None):
     """Yield only accounting events. No extracted file, subprocess or chat text."""
     opener = zstd.open if path.suffix == ".zst" else open
     verified = False
@@ -79,6 +79,8 @@ def accounting_lines(path, *, expected_id=None, messages=None, turns=None, stats
                 if not isinstance(payload, dict) or not isinstance(event.get("timestamp"), str):
                     raise ValueError
             except (KeyError, TypeError, ValueError, RecursionError):
+                if on_meta is not None and tag == b"session_meta":
+                    raise ValueError("Unreadable session owner")
                 if stats is not None:
                     stats["bad_lines"] += 1
                 continue
@@ -86,11 +88,15 @@ def accounting_lines(path, *, expected_id=None, messages=None, turns=None, stats
                 ident = payload.get("id")
                 if expected_id is not None and str(ident).lower() != expected_id:
                     raise ValueError("Session mismatch")
+                if on_meta is not None:
+                    on_meta(payload)
                 verified = True
                 event["payload"] = {"id": ident}
             elif tag == b"turn_context":
                 event["payload"] = {"model": payload.get("model")}
             elif tag == b"token_usage_record":
+                if on_meta is not None and not verified:
+                    raise ValueError("Unattributed response")
                 event["payload"] = {k: payload.get(k) for k in ("usage", "model", "response_id")}
             elif payload.get("type") == "task_complete":
                 first = payload.get("time_to_first_token_ms")

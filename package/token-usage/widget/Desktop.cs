@@ -108,7 +108,8 @@ internal enum View { Closed, Peek, Session, History }
 internal sealed class Anchor {
     internal const int BadgeId=1, Link=2, Quit=3, Close=4, Overview=5, Models=6, All=7, Month=8, Week=9,
                        Refresh=10, Prev=11, Next=12, Back=13, UpdateId=14,
-                       Sessions=15, Recent=16, ByToken=17, ByCost=18, Scope=19, Local=20, Account=21, Cell=100, Row=400;
+                       Sessions=15, Recent=16, ByToken=17, ByCost=18, Scope=19, Local=20, Account=21,
+                       Devices=22, ChooseFolder=23, ChangeFolder=24, Disconnect=25, Cell=100, Row=400;
     internal const int Bar=34, BadgeW=65,BadgeH=26,PeekW=268,PeekH=474,Width=480,Height=310+Bar,Gap=7,PageSize=6;
     internal Rectangle Badge, Panel;
     internal float Scale;
@@ -119,9 +120,12 @@ internal sealed class Anchor {
     internal int Tab=Overview, SessionCount, SessionRows, Sort=Recent;
     internal bool IncludeBackground, WantsUpdate, InstallRequested;
     internal bool IsAccount, WantsAccount, AccountBusy;
-    internal bool ModelTab {get{return !IsAccount&&Tab==Models;}}
-    internal bool ListTab {get{return !IsAccount&&Tab==Sessions;}}
-    internal int ItemCount {get{return ListTab?SessionCount:ModelCount;}}
+    internal bool IsDevices, WantsDevices, DevicesBusy, Linked;
+    internal int DeviceAction, DeviceCount;
+    internal bool IsLocal {get{return !IsAccount&&!IsDevices;}}
+    internal bool ModelTab {get{return IsLocal&&Tab==Models;}}
+    internal bool ListTab {get{return IsLocal&&Tab==Sessions;}}
+    internal int ItemCount {get{return IsDevices?DeviceCount:ListTab?SessionCount:ModelCount;}}
     internal string ListKey {get{
         string order=Sort==Recent?"recent":Sort==ByToken?"tokens":"cost";
         return Period+" "+order+(IncludeBackground?" all ":" user ")+Page.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -153,6 +157,7 @@ internal sealed class Anchor {
     internal int Rows {get{return Period=="all"?7:IsAccount?(Period=="30"?3:1):Period=="30"?6:7;}}
     internal void Reset(){
         IsAccount=WantsAccount=AccountBusy=false;
+        IsDevices=WantsDevices=DevicesBusy=false;DeviceAction=0;
         VisibleList=null;pressedLink=null;OpenFailed=false;
         enter=leave=-1;WantsUpdate=InstallRequested=false;Mode=View.Closed;Hot=pressed=0;suppress=wasDown=false;Revision++;
     }
@@ -164,8 +169,12 @@ internal sealed class Anchor {
             case Quit:return new Rectangle(187,436,77,36);
             case Close:return new Rectangle(446,7,26,26);
             case Back:return new Rectangle(7,7,86,26);
-            case Local:return new Rectangle(158,7,82,26);
-            case Account:return new Rectangle(240,7,82,26);
+            case Local:return new Rectangle(100,7,72,26);
+            case Account:return new Rectangle(172,7,72,26);
+            case Devices:return new Rectangle(244,7,82,26);
+            case ChooseFolder:return new Rectangle(156,177,168,34);
+            case ChangeFolder:return new Rectangle(10,273,74,31);
+            case Disconnect:return new Rectangle(86,273,74,31);
             case Refresh:return new Rectangle(411,7,26,26);
             case Sessions:return new Rectangle(105,7,44,26);
             case Recent:return new Rectangle(12,38,208,26);
@@ -201,11 +210,20 @@ internal sealed class Anchor {
         if(Button(Back).Contains(p))return Back;
         if(Button(Local).Contains(p))return Local;
         if(Button(Account).Contains(p))return Account;
+        if(Button(Devices).Contains(p))return Devices;
         if(Button(Refresh).Contains(p))return Refresh;
         if(Button(Close).Contains(p))return Close;
         // The history content, including its tabs, shares a translated origin with Dashboard.
         p.Y-=Bar;
-        if(!IsAccount){
+        if(IsDevices){
+            if(!DevicesBusy){
+                if(!Linked&&Button(ChooseFolder).Contains(p))return ChooseFolder;
+                if(Linked&&Button(ChangeFolder).Contains(p))return ChangeFolder;
+                if(Linked&&Button(Disconnect).Contains(p))return Disconnect;
+            }
+            if(DeviceCount==0)return 0;
+        }
+        if(IsLocal){
             if(Button(Sessions).Contains(p))return Sessions;
             if(Button(Overview).Contains(p))return Overview;
             if(Button(Models).Contains(p))return Models;
@@ -215,7 +233,7 @@ internal sealed class Anchor {
             for(int id=Recent;id<=Scope;id++)if(Button(id).Contains(p))return id;
             if(p.X>=12&&p.X<468&&p.Y>=65&&p.Y<65+SessionRows*34)return Row+(p.Y-65)/34;
         }
-        if(ModelTab||ListTab){
+        if(ModelTab||ListTab||IsDevices){
             if(Page>0&&Button(Prev).Contains(p))return Prev;
             if((Page+1)*PageSize<ItemCount&&Button(Next).Contains(p))return Next;
         }else if(p.X>=12&&p.X<468&&p.Y>=152&&p.Y<268) {
@@ -225,7 +243,7 @@ internal sealed class Anchor {
         return 0;
     }
     internal bool Wheel(Point p,int delta){
-        if(Mode!=View.History||!(ListTab||ModelTab)||!Panel.Contains(p)||delta==0)return false;
+        if(Mode!=View.History||!(ListTab||ModelTab||(IsDevices&&DeviceCount>PageSize))||!Panel.Contains(p)||delta==0)return false;
         int end=Math.Max(0,(ItemCount-1)/PageSize);
         int to=Math.Min(end,Math.Max(0,Page-Math.Sign(delta)));
         if(to!=Page){Page=to;Hot=0;Cancel();OpenFailed=false;Revision++;}
@@ -254,6 +272,7 @@ internal sealed class Anchor {
                 Mode=View.History;Tab=Overview;Page=0;enter=leave=-1;wasDown=false;break;
             case Back:
                 IsAccount=WantsAccount=AccountBusy=false;
+                IsDevices=WantsDevices=false;
                 Mode=View.Session;Tab=Overview;Page=0;enter=leave=-1;wasDown=false;break;
             case UpdateId:
                 if(!UpdateStatus.Busy){
@@ -263,16 +282,28 @@ internal sealed class Anchor {
                 break;
             case Quit: Quitting=true; break;
             case Close: Collapse();return;
-            case Local: IsAccount=WantsAccount=AccountBusy=false;break;
+            case Local:
+                if(IsDevices)Page=0;
+                IsDevices=WantsDevices=IsAccount=WantsAccount=AccountBusy=false;break;
             case Account:
+                if(IsDevices)Page=0;
+                IsDevices=WantsDevices=false;
                 if(!IsAccount){IsAccount=WantsAccount=true;VisibleList=null;}
                 break;
+            case Devices:
+                IsAccount=WantsAccount=AccountBusy=false;
+                if(!IsDevices){IsDevices=WantsDevices=true;Page=0;VisibleList=null;}
+                break;
+            case ChooseFolder:case ChangeFolder:case Disconnect:DeviceAction=id;break;
             case Overview:case Models:case Sessions:Tab=id;Page=0;break;
             case Recent:case ByToken:case ByCost:Sort=id;Page=0;break;
             case Scope:IncludeBackground=!IncludeBackground;Page=0;break;
             case All:case Month:case Week:Period=id==All?"all":id==Month?"30":"7";Page=0;break;
             case Refresh:
-                if(IsAccount){
+                if(IsDevices){
+                    if(DevicesBusy||WantsDevices)return;
+                    WantsDevices=true;
+                }else if(IsAccount){
                     // Coalesce clicks until a completed read has actually reached the screen.
                     if(AccountBusy||WantsAccount)return;
                     WantsAccount=true;

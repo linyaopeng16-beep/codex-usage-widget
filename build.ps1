@@ -24,7 +24,8 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.File]::WriteAllText((Join-Path $payload 'VERSION'),$version,[Text.Encoding]::ASCII)
 foreach ($item in @('SKILL.md','agents\openai.yaml','ui\panel.html','scripts\rates.json',
         'scripts\usage_core.py','scripts\dashboard.py','scripts\rollout_reader.py',
-        'widget\meter_server.py','widget\meter_route.py','widget\meter_data.py','widget\history.py','widget\account.py')) {
+        'widget\meter_server.py','widget\meter_route.py','widget\meter_data.py','widget\history.py','widget\account.py',
+        'widget\devices.py','widget\device_records.py','widget\device_exchange.py')) {
     $to = Join-Path $payload $item
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
     [IO.File]::Copy((Join-Path $src $item),$to)
@@ -36,7 +37,7 @@ Push-Location -LiteralPath (Join-Path $src 'widget')
 try {
     $widget = Join-Path $payload 'widget\CodexUsageWidget.exe'
     $flags = $common + @('/win32manifest:app.manifest','/reference:System.Web.Extensions.dll',
-        'Design.cs','Desktop.cs','Program.cs','Statistics.cs','Updates.cs')
+        'Design.cs','Desktop.cs','Program.cs','Statistics.cs','Updates.cs','Devices.cs')
     & $compiler /target:winexe "/out:$widget" @flags
     if ($LASTEXITCODE) { throw 'Widget compilation failed' }
     $test = Join-Path $work 'VerifyLayout.exe'

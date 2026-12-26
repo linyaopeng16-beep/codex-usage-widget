@@ -33,13 +33,13 @@ def sources(home, thread=None):
     return sorted(paths, key=lambda f: f.name)
 
 
-def read_files(paths, stats):
+def read_files(paths, stats, *, on_meta=None):
     """Read files independently so an unreadable archive cannot hide healthy sessions."""
     for path in paths:
         messages, turns, local = Counter(), [], Counter()
         try:
             size = path.stat().st_size
-            rows = accounting_lines(path, messages=messages, turns=turns, stats=local)
+            rows = accounting_lines(path, messages=messages, turns=turns, stats=local, on_meta=on_meta)
             tx = tu._read_transcript(path, max_bytes=max(size, 2**31), usage_stream=rows)
         except READ_ERRORS:
             stats["errors"] += 1
