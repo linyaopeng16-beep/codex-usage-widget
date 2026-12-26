@@ -22,36 +22,76 @@ _UNSAFE_TITLE = re.compile(
 _DEFAULT_NAMES = {"user": "未命名会话", "review": "自动审查", "agent": "子任务", "other": "其他任务"}
 
 
+# Keep URLs distinct from drive paths (e.g. the "s:/" in "https://").
+_WEB = re.compile(r"https?://[a-z0-9.-]+(?=[/:?#\s]|$)", re.I)
+_DRIVE = re.compile(r"[a-z]:[\\/]", re.I)
+_SHORT_CAPTION = re.compile(r"[\w \-·，。！？、（）()]{1,40}")
+_PRIVATE = re.compile(r"\b(?:sk-|ghp_|github_pat_)[a-z0-9_-]{8,}", re.I)
+_SENSITIVE_CAPTION = re.compile(r"(?:[a-z0-9_-]{20,}|\d{8,}|password|secret|api.?key|access.?token|密码|密钥|验证码)", re.I)
+
+
 def _title(value):
     if not isinstance(value, str):
         return ""
     name = dash.tu._strip_control_chars(" ".join(value.split())).strip()
-    if not name or _UNSAFE_TITLE.search(name):
+    if not name or _PRIVATE.search(name):
+        return ""
+    if _WEB.search(name) and any(c in name for c in "@?#"):
+        return ""
+    if _UNSAFE_TITLE.search(_WEB.sub("host", name)):
         return ""
     return name[:100]
 
 
+def _display_name(value):
+    """Only redact a path in an explicit name, never a bare file path."""
+    name = _title(value)
+    if name or not isinstance(value, str) or "://" in value:
+        return name
+    # Stop at the path, including any spaces in its directory names.
+    drive = _DRIVE.search(value)
+    if drive and drive.start():
+        prefix = _title(value[:drive.start()])
+        if prefix and any(c.isalnum() for c in prefix):
+            return prefix + " […]"
+    return ""
+
+
 def _metadata(home, groups):
-    """Keep titles in the worker. Never fall back to a transcript or message body."""
+    """Resolve the desktop name by ID. No transcript or message body lookup."""
     if not groups:
         return {}
     fields = {row[1] for row in dash.tu._state_db_query(home, "PRAGMA table_info(threads)", ())}
-    names, kinds = {}, {}
+    names, titles, kinds, attachments = {}, {}, {}, {}
+    archived = set()
     if "id" in fields:
-        # In some schemas title is the first message, not the desktop thread name.
-        select = []
-        for column in ("name", "title", "thread_source", "model"):
-            expr = column if column in fields else "NULL"
-            if column in ("name", "title"):
-                if "first_user_message" in fields:
-                    expr = f"nullif({expr},first_user_message)"
-                expr = f"substr({expr},1,256)"
-            select.append(expr)
-        sql = "SELECT id," + ",".join(select) + " FROM threads"
-        for tid, name, title, source, model in dash.tu._state_db_query(home, sql, ()):
+        def col(key):
+            return key if key in fields else "NULL"
+
+        # An unnamed thread's title can be a copy of the initial prompt.
+        # Accept only a short, single-line desktop caption when preview agrees.
+        title = col("title")
+        copied = f"coalesce({title} = {col('first_user_message')},0)"
+        confirmed = f"{title} = {col('preview')} AND length({title}) <= 40"
+        select = [
+            "id", f"substr(nullif({col('name')},{col('first_user_message')}),1,256)",
+            f"CASE WHEN NOT {copied} OR ({confirmed}) THEN substr({title},1,256) END",
+            copied, col("thread_source"), col("model"), col("archived"),
+            f"{title} LIKE '# Files mentioned by the user:%'",
+            f"substr({title},1,2048) LIKE '%Image attachment: true%'",
+        ]
+        sql = "SELECT " + ",".join(select) + " FROM threads"
+        for tid, name, title, duplicate, source, model, hidden, files, image in dash.tu._state_db_query(home, sql, ()):
             if tid not in groups:
                 continue
-            names[tid] = _title(name) or _title(title)
+            names[tid] = _display_name(name)
+            if hidden == 1:
+                archived.add(tid)
+            if files:
+                attachments[tid] = "图片附件" if image else "文件附件"
+            elif not duplicate or (isinstance(title, str) and _SHORT_CAPTION.fullmatch(title)
+                                   and not _SENSITIVE_CAPTION.search(title)):
+                titles[tid] = _title(title)
             if model == "codex-auto-review" or source in ("review", "guardian", "auto_review"):
                 kinds[tid] = "review"
             elif source in ("agent", "subagent"):
@@ -71,18 +111,21 @@ def _metadata(home, groups):
                             continue
                         tid = item.get("id") if isinstance(item, dict) else None
                         if isinstance(tid, str) and tid in missing:
-                            names[tid] = _title(item.get("thread_name"))
+                            names[tid] = _display_name(item.get("thread_name"))
             except OSError:
                 pass
     fallback = Counter()
     labels = {}
     for tid, group in groups.items():
         kind = "review" if group["review"] else kinds.get(tid, "user")
-        name = names.get(tid)
+        name = names.get(tid) or titles.get(tid)
         if not name:
-            fallback[kind] += 1
-            name = f"{_DEFAULT_NAMES[kind]} {fallback[kind]:02d}"
-        labels[tid] = (name, kind)
+            label = _DEFAULT_NAMES[kind]
+            if kind == "user":
+                label = attachments.get(tid, label)
+            fallback[label] += 1
+            name = f"{label} {fallback[label]:02d}"
+        labels[tid] = (name, kind, tid in archived)
     return labels
 
 
@@ -113,14 +156,14 @@ def _listing(groups, labels, order, scope):
     tokens = calls = unpriced = 0
     cost = 0.0
     for tid, group in groups.items():
-        title, kind = labels[tid]
+        title, kind, archived = labels[tid]
         if scope == "user" and kind != "user":
             continue
         tokens += group["tokens"]
         calls += group["calls"]
         unpriced += group["unpriced"]
         cost += group["cost"]
-        rows.append(dict(title=title, kind=kind, updated=group["updated"],
+        rows.append(dict(title=title, kind=kind, archived=archived, updated=group["updated"],
                          tokens=group["tokens"], unpriced=group["unpriced"],
                          cost=_price(group["cost"], group["calls"], group["unpriced"])))
     rows.sort(key=lambda row: row["updated"], reverse=True)

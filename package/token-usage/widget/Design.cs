@@ -59,6 +59,7 @@ internal sealed class Summary {
 }
 internal sealed class SessionRow {
     public string title {get;set;}
+    public bool archived {get;set;}
     public string updated {get;set;}
     public string kind {get;set;}
     public long tokens {get;set;}

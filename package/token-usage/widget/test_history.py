@@ -146,6 +146,56 @@ class HistoryTests(unittest.TestCase):
                         "refresh all money user 1", "list all cost bad 1", "bogus"):
             self.assertFalse(self.worker.command(invalid)["ok"])
 
+    def test_sidebar_id_priority_archive_and_rename(self):
+        a,b = "hidden-a.jsonl","hidden-b.jsonl.zst"
+        self.metadata([(a,"当前名称","旧摘要","user","gpt","private"),
+                       (b,None,"旧摘要","user","gpt","private")])
+        index = self.home / "session_index.jsonl"
+        index.write_text("\n".join(json.dumps({"id":tid,"thread_name":name})
+                                    for tid,name in [(a,"旧名称"),(b,"索引1"),(b,"索引2")]),encoding="utf8")
+        with sqlite3.connect(self.home / "state_5.sqlite") as db:
+            db.execute("ALTER TABLE threads ADD COLUMN archived DEFAULT 0")
+            db.execute("UPDATE threads SET archived=1 WHERE id=?", (b,))
+        db.close()
+        def read():
+            self.worker.refresh(NOW)
+            return self.worker.command("list all tokens user 0")["listing"]["rows"]
+        rows = read()
+        self.assertEqual([(r["title"],r["archived"]) for r in rows],[("当前名称",False),("索引2",True)])
+        with sqlite3.connect(self.home / "state_5.sqlite") as db:
+            db.execute("UPDATE threads SET name=?,archived=0 WHERE id=?", ("新名称",b))
+        db.close()
+        new = read()
+        self.assertEqual((new[1]["title"],new[1]["archived"]), ("新名称",False))
+        for field in ("tokens","cost","updated"):
+            self.assertEqual([r[field] for r in rows],[r[field] for r in new])
+        self.assertNotIn("新名称",json.dumps(self.worker.snapshot,ensure_ascii=False))
+
+    def test_sidebar_captions_and_attachments(self):
+        media = "# Files mentioned by the user:\n## hidden.png: C:/hidden.png\nImage attachment: true\n## My request:\n"
+        docs = "# Files mentioned by the user:\n## hidden.txt: C:/hidden.txt"
+        values = ["剪辑方案",media,docs,media,"密码 12345678","a"*41,"多行\n正文","无确认", "private"]
+        self.metadata([(str(i), None, v, "user", "gpt", v) for i,v in enumerate(values)])
+        with sqlite3.connect(self.home / "state_5.sqlite") as db:
+            db.execute("ALTER TABLE threads ADD COLUMN preview")
+            db.execute("UPDATE threads SET preview=title WHERE id!='7'")
+            db.execute("UPDATE threads SET name='改过的名称' WHERE id='8'")
+        db.close()
+        labels = h._metadata(self.home,{str(i):{"review":False} for i in range(len(values))})
+        titles = [v[0] for v in labels.values()]
+        self.assertEqual(titles[:4],["剪辑方案","图片附件 01","文件附件 01","图片附件 02"])
+        self.assertTrue(all(n.startswith("未命名会话") for n in titles[4:8]))
+        self.assertEqual(titles[8],"改过的名称")
+        self.assertNotIn("hidden",str(labels))
+
+    def test_url_drive_and_credential_filter(self):
+        for name in ("https://example.org/post/123456789", "查看 http://example.com/page"):
+            self.assertEqual(h._display_name(name),name)
+        self.assertEqual(h._display_name(r"整理 C:\Local Folder\notes.txt"),"整理 […]")
+        for raw in (r"C:\private\notes.txt", "file:///c:/notes", "https://example.org/?key=private",
+                    "https://example.org/private#anchor","https://user:pass@example.org", "sk-"+"x"*25):
+            self.assertFalse(h._display_name(raw))
+
     def test_index_fallback_sanitization_and_review(self):
         self.rows[A].append(row("unknown", 1, 25, "missing"))
         self.rows[B] = [row("auto", 0, 200, "codex-auto-review")]

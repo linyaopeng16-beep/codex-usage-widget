@@ -194,6 +194,7 @@ internal static partial class Design {
             if(item.kind=="review")meta+=" · 自动审查";
             else if(item.kind=="agent")meta+=" · 子任务";
             else if(item.kind=="other")meta+=" · 其他";
+            else if(item.archived)meta+=" · 已归档";
             if(item.cost.HasValue&&item.unpriced>0)meta+=" · 部分未计价";
             T(g,item.title,16,y+10,210,13.3f,Ink);
             T(g,meta,16,y+25,210,10.8f,Quiet,0,Body);
