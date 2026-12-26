@@ -1,11 +1,11 @@
-# 安装 Codex Meter v1.7.2
+# 安装 Codex Meter v1.7.3
 
 适用于 Windows 10 / 11 x64、.NET Framework 4.8 和 Codex 桌面版。安装包内置独立的 Python 3.14 运行环境，直接读取普通与 Zstandard 压缩记录。无需另装 Python 或 Node.js，不修改系统 PATH。
 
 ## 在新电脑安装
 
-1. [下载单文件安装器](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.2-win-x64.exe)，或直接复制这个 EXE 到目标电脑。无需解压或联网下载运行环境。安装器未签名，Windows 可能提示未知发布者。可对照 [SHA256-v1.7.2.txt](https://linyaopeng16-beep.github.io/codex-usage-widget/SHA256-v1.7.2.txt) 核验文件，遵守设备的安全策略。
-2. 以当前 Windows 用户双击 `Codex-Meter-v1.7.2-win-x64.exe`。安装完成后挂件会自动运行。希望下次登录也启动时，勾选「随 Windows 登录启动」并点「完成」。
+1. [下载单文件安装器](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.3-win-x64.exe)，或直接复制这个 EXE 到目标电脑。无需解压或联网下载运行环境。安装器未签名，Windows 可能提示未知发布者。可对照 [SHA256-v1.7.3.txt](https://linyaopeng16-beep.github.io/codex-usage-widget/SHA256-v1.7.3.txt) 核验文件，遵守设备的安全策略。
+2. 以当前 Windows 用户双击 `Codex-Meter-v1.7.3-win-x64.exe`。安装完成后挂件会自动运行。希望下次登录也启动时，勾选「随 Windows 登录启动」并点「完成」。
 3. 切回 Codex 桌面窗口，在右下角的百分比上悬停看用量，单击固定。点底部「用量与热力图」可切换「本机统计」和「账号统计」。各页都可以点左上角「返回明细」回到固定面板，所选天数会保留。点右上角 ×、徽章或面板外可收起。
 4. 在 Codex 新对话中使用 `$token-usage` 可请求本机用量快照。新电脑需要先产生本地会话记录才有本机统计数据。
 
@@ -45,13 +45,17 @@
 
 ## 自动检查与一键升级
 
-- **已经安装 v1.0.0 或 v1.1.0** 时，先下载并双击一次 [v1.7.2 安装器](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.2-win-x64.exe)，在弹出的升级窗口点「一键升级」。老版本本身没有检查更新的功能。
+- **已经安装 v1.0.0 或 v1.1.0** 时，先下载并双击一次 [v1.7.3 安装器](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.3-win-x64.exe)，在弹出的升级窗口点「一键升级」。老版本本身没有检查更新的功能。
 - **从 v1.2.0 开始**，挂件启动约 10 秒后在 Codex 前台检查一次，此后每 6 小时检查。也可点明细底部「检查更新」。有新版时，徽章会出现蓝点，明细底部会显示目标版本和「一键升级」。点击才会下载安装包。
-- 升级先核对文件大小和 SHA256，再离线自检。确认新版可以运行后，安装器才关闭旧挂件，备份旧目录并启动新版。新版启动失败时尝试恢复旧目录和原进程。登录启动快捷方式和本地统计缓存保持不变。
+- 挂件内升级会核对下载文件大小和 SHA256。手动下载请先自行校验。安装器会先离线自检。确认新版可以运行后，安装器才关闭旧挂件，备份旧目录并启动新版。新版启动失败时尝试恢复旧目录和原进程。登录启动快捷方式和本地统计缓存保持不变。
 - 默认备份位置为 `%USERPROFILE%\.codex\token-usage-backups`。自定义主目录时为 `%CODEX_HOME%\token-usage-backups`。备份包含原目录的全部内容，每次升级会保留一份。自行改过的文件可从备份取回。
 - 遇到更高或相同版本、无法识别的同名目录时，安装器停止并保留原文件。自定义技能请先退出挂件，单独备份并移走旧目录再安装。
 
-检查更新和下载安装包时需要联网。从 v1.7.2 起，挂件通过 HTTPS 同时读取 GitHub Pages 和 GitHub Raw 的版本清单，选择较新的有效版本。同版本优先 Pages，一端超时或清单无效时使用另一端。点击升级后，先从选中清单的来源下载安装包，遇到连接失败或 HTTP 503 时改从另一端下载同一版本。更新请求不附带会话、路径、用量或设备标识。安装包没有 Windows 代码签名，SHA256 仅用于检查文件与发布清单是否一致。
+**检查版本**时，挂件通过 HTTPS 同时读取 GitHub Pages 和 GitHub Raw 的清单，选择较新的有效版本。同版本优先 Pages。一端超时或清单无效时使用另一端，两端都不可用时停止本次检查。
+
+**下载安装包**时，挂件先用选中清单的来源，遇到网络错误或 HTTP 503 等错误时换到另一端。从 v1.7.3 起，两个地址都出现这类错误时会自动尝试同一仓库的 GitHub API。三个地址请求同一版本，均使用最初选定的文件大小和 SHA256 校验。校验不符就停止安装，不降级。更新请求不附带会话、路径、用量或设备标识。安装器未签名，SHA256 仅用于核对文件与清单是否一致。
+
+**从旧版升级到 v1.7.3 时仍沿用旧版的下载方式。** 若升级失败，可用 [GitHub API 手动下载并校验 v1.7.3](https://github.com/linyaopeng16-beep/codex-usage-widget/blob/main/releases/v1.7.3.md#github-api)，再双击校验通过的安装包。
 
 默认目录是 `%USERPROFILE%\.codex\skills\token-usage`。已设置 `CODEX_HOME` 时改用 `%CODEX_HOME%\skills\token-usage`。请使用本机普通目录，安装器会拒绝网络盘和经过链接的目录。
 
@@ -63,4 +67,4 @@
 
 ## 数据范围
 
-本机统计读取本地 Codex 日志与用量记录。当前会话无法识别时可能标记为最近活跃会话或暂无数据。费用为 API 等值估算，实际扣费请以账单为准。内置运行环境的许可证见安装目录中的 `runtime\LICENSE.txt`。
+本机统计读取本地 Codex 日志与用量记录。当前会话无法识别时可能标记为最近活跃会话或暂无数据。费用为 API 等值估算，实际扣费请以账单为准。本项目原创代码和文档的 MIT 许可证见安装目录中的 `LICENSE`。内置运行环境及其第三方组件的声明见 `runtime\LICENSE.txt`。

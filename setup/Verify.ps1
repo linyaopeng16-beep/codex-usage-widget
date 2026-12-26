@@ -18,7 +18,7 @@ try {
         $proc = Start-Process -FilePath $installer -ArgumentList @('--test-install',('"'+$target+'"')) -WindowStyle Hidden -Wait -PassThru
         if ($proc.ExitCode -ne $expected) { throw "Installer returned $($proc.ExitCode), expected $expected" }
     }
-    foreach ($item in 'runtime\LICENSE.txt','widget\CodexUsageWidget.exe','agents\openai.yaml','INSTALL.md') {
+    foreach ($item in 'LICENSE','runtime\LICENSE.txt','widget\CodexUsageWidget.exe','agents\openai.yaml','INSTALL.md') {
         if (!(Test-Path -LiteralPath (Join-Path $target $item) -PathType Leaf)) { throw "Missing $item" }
     }
     $self = Start-Process -FilePath (Join-Path $target 'widget\CodexUsageWidget.exe') -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru

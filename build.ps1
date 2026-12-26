@@ -30,6 +30,7 @@ foreach ($item in @('SKILL.md','agents\openai.yaml','ui\panel.html','scripts\rat
     [IO.File]::Copy((Join-Path $src $item),$to)
 }
 [IO.File]::Copy((Join-Path $root 'package\INSTALL.md'),(Join-Path $payload 'INSTALL.md'))
+[IO.File]::Copy((Join-Path $root 'LICENSE'),(Join-Path $payload 'LICENSE'))
 $common = @('/nologo','/optimize+','/platform:x64','/codepage:65001','/utf8output',
             '/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll')
 Push-Location -LiteralPath (Join-Path $src 'widget')
