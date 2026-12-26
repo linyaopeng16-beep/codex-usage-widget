@@ -38,8 +38,8 @@ internal sealed class UpdateInfo {
 // The feed supplies version, length and digest only. Both paths and filenames
 // are fixed by this client. Never execute an address or a command from JSON.
 internal sealed class UpdateAgent {
-    internal const string Primary="https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/";
-    internal const string Mirror="https://linyaopeng16-beep.github.io/codex-usage-widget/";
+    internal const string Primary="https://linyaopeng16-beep.github.io/codex-usage-widget/";
+    internal const string Mirror="https://raw.githubusercontent.com/linyaopeng16-beep/codex-usage-widget/main/docs/";
     internal static readonly string Local=ReadVersion();
     internal static string ReadVersion(){
         string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","VERSION");

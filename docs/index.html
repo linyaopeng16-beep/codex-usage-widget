@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="style.css">
 <style>.switch{width:min(100%,370px)}.switch button{flex:1;padding-inline:0;white-space:nowrap}</style>
 <script>try{document.documentElement.dataset.mode=localStorage.getItem('meter-theme')||'light'}catch(e){}</script>
-<script defer src="app.js?v=1.7.0"></script>
+<script defer src="app.js?v=1.7.1"></script>
 </head>
 <body>
 <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
@@ -31,14 +31,14 @@
 <main>
 <section class="hero"><div class="wrap intro">
   <div class="copy">
-    <div class="eyebrow"><span class="windows" aria-hidden="true"></span> WINDOWS 10 / 11 <span class="divider"></span> x64 <span class="edition">v1.7.0</span></div>
+    <div class="eyebrow"><span class="windows" aria-hidden="true"></span> WINDOWS 10 / 11 <span class="divider"></span> x64 <span class="edition">v1.7.1</span></div>
     <h1>这次对话，<br>用了多少 <em>Token</em><span>？</span></h1>
     <p>在 Codex 右下角悬停看明细，单击固定。<br class="wide">选「本机统计」看单条对话的费用估算，选「账号统计」看每日用量。</p>
     <div class="cta">
-      <a class="primary" href="Codex-Meter-v1.7.0-win-x64.exe" download><svg><use href="#download"/></svg>下载一键安装版</a>
+      <a class="primary" href="Codex-Meter-v1.7.1-win-x64.exe" download><svg><use href="#download"/></svg>下载一键安装版</a>
       <a class="guide" href="#install">安装指南 <span aria-hidden="true">↓</span></a>
     </div>
-    <div class="meta">EXE · <span data-size>约 12 MB</span> <b> / </b> 无需管理员权限 <b> / </b> <a href="SHA256-v1.7.0.txt">校验值</a></div>
+    <div class="meta">EXE · <span data-size>约 12 MB</span> <b> / </b> 无需管理员权限 <b> / </b> <a href="SHA256-v1.7.1.txt">校验值</a></div>
   </div>
   <div id="demo" aria-label="使用虚构数据的挂件预览">
     <div class="dots"></div><svg id="wave" viewBox="0 0 880 560" preserveAspectRatio="none" aria-hidden="true"></svg>
@@ -66,8 +66,8 @@
 <section id="install" class="wrap block">
  <div class="label"><div class="kicker">GET STARTED</div><h2>安装指南</h2><p>适用于 Windows 10 / 11 x64<br>请先安装 Codex 桌面版。</p></div>
  <ol class="steps">
-  <li><span>01</span><div><h3>下载一个 EXE 文件</h3><p>把<a href="Codex-Meter-v1.7.0-win-x64.exe" download>一键安装版</a>保存到电脑，也可以直接把这个文件发给另一台电脑。无需解压，无需另装 Python 或 Node.js。</p></div></li>
-  <li><span>02</span><div><h3>双击安装，按需开启登录启动</h3><p>安装后挂件自动运行。如需下次登录时自动启动，勾选「随 Windows 登录启动」再点「完成」。安装器没有数字签名，可先<a href="SHA256-v1.7.0.txt">核对 SHA256</a>。</p></div></li>
+  <li><span>01</span><div><h3>下载一个 EXE 文件</h3><p>把<a href="Codex-Meter-v1.7.1-win-x64.exe" download>一键安装版</a>保存到电脑，也可以直接把这个文件发给另一台电脑。无需解压，无需另装 Python 或 Node.js。</p></div></li>
+  <li><span>02</span><div><h3>双击安装，按需开启登录启动</h3><p>安装后挂件自动运行。如需下次登录时自动启动，勾选「随 Windows 登录启动」再点「完成」。安装器没有数字签名，可先<a href="SHA256-v1.7.1.txt">核对 SHA256</a>。</p></div></li>
   <li><span>03</span><div><h3>在 Codex 右下角单击百分比</h3><p>悬停预览会话用量，单击固定明细。有压缩记录时，可在「上下文已用」下方查看。点底部「用量与热力图」，在「本机统计」下点「会话」查看单条对话，或选「账号统计」查看每日用量。点左上角「返回明细」回到当前会话，点右上角 × 收起。</p></div></li>
  </ol>
 </section>
@@ -75,14 +75,14 @@
  <div class="label"><div class="kicker">FAQ</div><h2>常见问题</h2></div>
  <div class="questions">
   <details><summary>上下文占用突然下降，怎么确认是否发生了压缩？</summary><p>单击挂件百分比，查看会话明细中的「上下文压缩记录」。只有本机日志明确记录了压缩事件才会显示。默认显示总次数和最近一次压缩的本地日期、时间及前后占用率。多条记录可用左右箭头或鼠标滚轮逐条查看。</p><p>挂件取压缩前最后一条和压缩后第一条有效用量，分别除以当时的上下文窗口上限。时间精确到秒，百分比保留两位小数。缺失的数据不推算。压缩释放上下文空间，累计 Token 用量不会因此减少。</p></details>
-  <details><summary>已有旧版，怎么升级？</summary><p>v1.0.0 和 v1.1.0 用户请先<a href="Codex-Meter-v1.7.0-win-x64.exe" download>下载新版</a>，双击后点「一键升级」。从 v1.2.0 起，挂件自动检查更新，出现蓝点时可在明细里点「一键升级」。也可以手动点「检查更新」。升级前会备份旧目录。<a href="https://github.com/linyaopeng16-beep/codex-usage-widget/blob/main/package/INSTALL.md">升级与卸载说明</a> · 旧版下载 · <a href="Codex-Meter-v1.6.1-win-x64.exe" download>v1.6.1 EXE</a> · <a href="Codex-Meter-v1.6.0-win-x64.exe" download>v1.6.0 EXE</a> · <a href="Codex-Meter-v1.5.1-win-x64.exe" download>v1.5.1 EXE</a> · <a href="Codex-Meter-v1.5.0-win-x64.exe" download>v1.5.0 EXE</a> · <a href="Codex-Meter-v1.4.0-win-x64.exe" download>v1.4.0 EXE</a> · <a href="Codex-Meter-v1.3.1-win-x64.exe" download>v1.3.1 EXE</a> · <a href="Codex-Meter-v1.3.0-win-x64.exe" download>v1.3.0 EXE</a> · <a href="Codex-Meter-v1.2.0-win-x64.exe" download>v1.2.0 EXE</a> · <a href="Codex-Meter-v1.1.0-win-x64.exe" download>v1.1.0 EXE</a> · <a href="Codex-Meter-v1.0.0-win-x64.zip" download>v1.0.0 ZIP</a></p></details>
+  <details><summary>已有旧版，怎么升级？</summary><p>v1.0.0 和 v1.1.0 用户请先<a href="Codex-Meter-v1.7.1-win-x64.exe" download>下载新版</a>，双击后点「一键升级」。从 v1.2.0 起，挂件自动检查更新，出现蓝点时可在明细里点「一键升级」。也可以手动点「检查更新」。升级前会备份旧目录。<a href="https://github.com/linyaopeng16-beep/codex-usage-widget/blob/main/package/INSTALL.md">升级与卸载说明</a> · 旧版下载 · <a href="Codex-Meter-v1.7.0-win-x64.exe" download>v1.7.0 EXE</a> · <a href="Codex-Meter-v1.6.1-win-x64.exe" download>v1.6.1 EXE</a> · <a href="Codex-Meter-v1.6.0-win-x64.exe" download>v1.6.0 EXE</a> · <a href="Codex-Meter-v1.5.1-win-x64.exe" download>v1.5.1 EXE</a> · <a href="Codex-Meter-v1.5.0-win-x64.exe" download>v1.5.0 EXE</a> · <a href="Codex-Meter-v1.4.0-win-x64.exe" download>v1.4.0 EXE</a> · <a href="Codex-Meter-v1.3.1-win-x64.exe" download>v1.3.1 EXE</a> · <a href="Codex-Meter-v1.3.0-win-x64.exe" download>v1.3.0 EXE</a> · <a href="Codex-Meter-v1.2.0-win-x64.exe" download>v1.2.0 EXE</a> · <a href="Codex-Meter-v1.1.0-win-x64.exe" download>v1.1.0 EXE</a> · <a href="Codex-Meter-v1.0.0-win-x64.zip" download>v1.0.0 ZIP</a></p></details>
   <details><summary>怎么查看整个账号的用量？</summary><p>「用量与热力图」默认显示本机统计。选择「账号统计」可查看累计 Token、单日峰值和每日热力图，支持全部、近 30 天和近 7 天。请先登录 Codex 并保持联网，本机的 Codex CLI 需支持 <code>account/usage/read</code>。挂件不代为登录，也不缓存账号统计。网页预览仅演示本机功能。</p></details>
   <details><summary>为什么账号和本机的数字对不上？</summary><p>本机按这台电脑的日志统计，账号按官方返回的日期和用量统计。两边的日期分界可能不同，官方数据也可能延迟。若账号当日用量低于本机，面板会显示本机当日数供对照，账号用量仍保留官方原值。缺少记录不代表用量为零。请勿相加或用差额推算其他电脑的用量。</p></details>
   <details><summary>刷新账号用量后，为什么数字没变？</summary><p>右上角的时间表示挂件何时查询，官方按日汇总的数据可能还没更新。首次查询先显示用量，再补充额度。同一面板内切换标签可复用 30 秒内的结果。手动刷新会重新查询，查询期间重复点击不会追加请求。</p></details>
   <details><summary>怎么找出哪条对话花得最多？</summary><p>在「本机统计」下打开「会话」，选择全部、近 30 天或近 7 天。列表只统计所选时段内的用量。点击表头可按最近使用时间、Token 用量或预估费用排序。勾选「含后台任务」还可查看子任务和自动审查的用量。网页演示只用虚构数据，可切换面板和时段。安装后可排序、筛选后台任务、翻页和单击打开对话。</p></details>
   <details><summary>如何从用量列表打开对话？</summary><p>在挂件的「会话」页，将鼠标移到一行上，标题变蓝并出现箭头后单击即可。挂件按会话 ID 跳转，支持同名对话。归档对话由客户端处理，挂件不会取消归档。后台任务和缺少索引的记录仅展示统计。网页示例不会打开你的对话。</p></details>
   <details><summary>为什么有些会话在侧栏找不到？</summary><p>用量列表包含已归档的会话，时间旁会显示「已归档」。挂件按会话 ID 匹配名称，改名后可点刷新。只有附件说明时显示图片或文件编号，标题中的本地路径会隐藏。</p></details>
-  <details><summary>费用和订阅额度有什么关系？</summary><p>挂件按本地模型价目和固定汇率估算 API 等值费用。v1.7.0 使用 2026 年 12 月 25 日的价格快照，1 美元按 6.7004 元换算。本机估算金额不能用来推算订阅额度。切到「账号统计」可查看官方提供的剩余额度百分比。没有参考价格时显示「未计价」。金额后带「+」表示只计入了有参考价格的部分。</p></details>
+  <details><summary>费用和订阅额度有什么关系？</summary><p>挂件按本地模型价目和固定汇率估算 API 等值费用。v1.7.1 使用 2026 年 12 月 25 日的价格快照，1 美元按 6.7004 元换算。本机估算金额不能用来推算订阅额度。切到「账号统计」可查看官方提供的剩余额度百分比。没有参考价格时显示「未计价」。金额后带「+」表示只计入了有参考价格的部分。</p></details>
   <details><summary>为什么有些对话看不到数字？</summary><p>首次打开大文件时需要一点读取时间。若会话没有写入用量记录、请求失败或日志已移走，面板会显示对应状态。无法定位当前对话时，可能显示明确标注的「最近活跃会话」。</p></details>
   <details><summary>是否能在对话里调出用量看板？</summary><p>安装包附带 <code>token-usage</code> 技能。在 Codex 新对话中输入 <code>$token-usage</code> 即可请求本机统计。技能生成的看板是一份快照，重新调用可以更新。</p></details>
   <details><summary>怎么重新打开或卸载？</summary><p>默认安装在当前用户的 <code>.codex\skills\token-usage</code> 目录。手动启动时打开其中的 <code>widget\CodexUsageWidget.exe</code>。要移除请先点「退出挂件」，再按安装目录中 <code>INSTALL.md</code> 的说明处理快捷方式、程序和汇总缓存。</p></details>
