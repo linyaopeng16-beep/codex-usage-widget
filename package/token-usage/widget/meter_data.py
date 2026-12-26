@@ -15,6 +15,7 @@ HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
 RATES = tu.load_pricing_catalog(env={})
 UUID = re.compile(tu._UUID_RE_TEXT)
 KIND = re.compile(rb'"type"\s*:\s*"([^"]+)"')
+ORDINAL = re.compile(rb'"ordinal"\s*:\s*(\d+)')
 REQUESTS = {x.strip('"').encode() for x in tu._REQUEST_MARKERS}
 FIELDS = dict(tokens="total_tokens", fresh="input_tokens", read="cache_read_tokens",
               write="cache_creation_tokens", output="output_tokens", reasoning="thinking_tokens",
@@ -71,6 +72,9 @@ class Usage:
         self.identity = None
         self.start = self.model = self.context = self.capacity = None
         self.ctx_fresh = self.ctx_read = self.ctx_output = None
+        self.compactions = []
+        self.compaction_ids = set()
+        self.fraction = self.pending = None
         self.n_first = self.ms_first = 0
         self.modern = False
         self.last_total = None
@@ -78,11 +82,29 @@ class Usage:
         self.sums = Counter()
         self.rows = []
 
+    def _compacted(self, header):
+        # The replacement history may be huge. Read only the outer marker.
+        if not KIND.search(header):
+            return
+        stamp = tu._parse_iso_timestamp(tu._line_timestamp(header.decode("utf-8", "ignore")))
+        ordinal = ORDINAL.search(header)
+        key = (stamp, ordinal[1] if ordinal else None)
+        if not stamp or key in self.compaction_ids:
+            return
+        self.compaction_ids.add(key)
+        self.pending = dict(at=stamp.astimezone().strftime("%Y-%m-%d %H:%M:%S"),
+                            before=self.fraction, after=None)
+        self.compactions.append(self.pending)
+        self.fraction = None  # Two markers without a count cannot share a measurement.
+
     def consume(self, raw):
         # Skip chat, tool results and images without JSON decoding them.
         prefix = raw[:512]
         types = KIND.findall(prefix)
         if not types:
+            return
+        if types[0] == b"compacted":
+            self._compacted(prefix.partition(b'"payload"')[0])
             return
         if types[0] in (b'event_msg', b'response_item') and len(types) > 1 and types[1] in REQUESTS:
             self.start = tu._line_timestamp(prefix.decode("utf-8", "ignore")) or self.start
@@ -124,6 +146,14 @@ class Usage:
                 return
             self.context = tu._safe_int(usage.get("total_tokens"))
             self.capacity = tu._safe_int(info.get("model_context_window")) or self.capacity
+            # Compaction can reset the window without a new billable call.
+            # Use each sample's own limit, even if its input/output split is absent.
+            used, limit = usage.get("total_tokens"), info.get("model_context_window")
+            if type(used) is int and used >= 0 and type(limit) is int and limit > 0:
+                self.fraction = min(used, limit) / limit
+                if self.pending is not None:
+                    self.pending["after"] = self.fraction
+                    self.pending = None
             # The last request describes the context window. Cache writes are
             # part of its non-cached input, unlike the cumulative billing rows.
             inp = usage.get("input_tokens")
@@ -153,7 +183,7 @@ class Usage:
         if signature == self.identity:
             return
         self.__init__(self.path)
-        for line in accounting_lines(self.path, expected_id=_file_id(self.path)):
+        for line in accounting_lines(self.path, expected_id=_file_id(self.path), on_compacted=self._compacted):
             self.offset += len(line)
             self.consume(line)
         self.identity = signature
@@ -202,6 +232,7 @@ class Usage:
         return dict({k: s[k] for k in FIELDS}, at=self.last_time,
                     model=tu._strip_control_chars(self.last_model)[:96],
                     used=self.context, capacity=self.capacity,
+                    compactions=[row.copy() for row in self.compactions],
                     ctxFresh=self.ctx_fresh, ctxRead=self.ctx_read, ctxOutput=self.ctx_output,
                     hit=round(100*s["read"]/inputs, 2) if inputs else None,
                     cost=round(s["cost"], 6) if s["calls"] > s["unpriced"] else None,

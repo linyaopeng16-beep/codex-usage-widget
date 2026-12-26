@@ -7,7 +7,14 @@ using System.Globalization;
 using System.Collections.Generic;
 using System.Linq;
 
+internal sealed class Compaction {
+    public string at {get;set;}
+    public double? before {get;set;}
+    public double? after {get;set;}
+}
+
 internal sealed class Reading {
+    public Compaction[] compactions {get;set;}
     public bool ok {get;set;}
     public string state {get;set;}
     public string source {get;set;}
@@ -235,9 +242,39 @@ internal static partial class Design {
         }
         Rule(g,14,141,240);
     }
+    internal static string ContextChange(Compaction entry){
+        if(!entry.before.HasValue&&!entry.after.HasValue)return "缺少占用记录";
+        Func<double?,string> percent=n=>n.HasValue?F(n.Value*100,"0.00")+"%":"—";
+        return percent(entry.before)+" → "+percent(entry.after);
+    }
+    static void Compactions(Graphics g,Reading d,Anchor a){
+        int index=a.CompactionIndex, count=a.CompactionCount;
+        var entry=d.compactions[index];
+        T(g,"上下文压缩记录",14,160,94,12.5f,Dim,0,Body);
+        T(g,"共 "+Count(count)+" 次",112,160,count>1?54:142,12.4f,Ink,count>1?0:2);
+        if(count>1){
+            T(g,(index+1)+" / "+count,193,160,40,11.8f,Dim,1,Latin);
+            for(int i=0;i<2;i++){
+                int id=Anchor.Older+i,dir=i==0?-1:1;
+                var b=Anchor.Button(id);
+                bool enabled=index+dir>=0&&index+dir<count;
+                bool hot=enabled&&a.Hot==id;
+                if(hot)Round(g,b.X+1,b.Y+2,b.Width-2,b.Height-4,5,Mid);
+                int x=b.X+b.Width/2;
+                Stroke(g,hot?Blue:enabled?Ink:C(0x626267),1.5f,P(x-2*dir,156),P(x+2*dir,160),P(x-2*dir,164));
+            }
+        }
+        T(g,entry.at,14,185,117,12.2f,Dim,0,Latin);
+        T(g,ContextChange(entry),134,185,120,12.7f,Blue,2);
+        Rule(g,14,141+a.CompactionHeight,240);
+    }
     static void Peek(Graphics g,Reading d,Anchor a) {
         Round(g,1,1,Anchor.PeekW-2,a.DetailHeight-2,12,Base,C(0x343437));
         Context(g,d);
+        if(a.CompactionHeight>0){
+            Compactions(g,d,a);
+            g.TranslateTransform(0,a.CompactionHeight);
+        }
         T(g,d.source=="recent"?"最近活跃会话":"会话统计",14,162,108,12.5f,Dim);
         string status=d.state=="empty"?"此对话暂无用量记录":
                       d.state=="missing"?"未找到本机会话记录":
@@ -260,7 +297,7 @@ internal static partial class Design {
         Rule(g,14,435,240);
         var u=a.UpdateStatus;
         bool over=a.Hot==Anchor.UpdateId;
-        int foot=a.DetailHeight-19;
+        int foot=a.DetailHeight-a.CompactionHeight-19;
         if(a.HasOffer){
             T(g,"新版本  v"+u.Version,14,455,124,12.4f,Ink);
             Round(g,141,442,113,25,7,over?C(0x40587C):C(0x303F55));

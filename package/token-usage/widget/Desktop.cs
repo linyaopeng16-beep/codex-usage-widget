@@ -108,7 +108,8 @@ internal enum View { Closed, Peek, Session, History }
 internal sealed class Anchor {
     internal const int BadgeId=1, Link=2, Quit=3, Close=4, Overview=5, Models=6, All=7, Month=8, Week=9,
                        Refresh=10, Prev=11, Next=12, Back=13, UpdateId=14,
-                       Sessions=15, Recent=16, ByToken=17, ByCost=18, Scope=19, Local=20, Account=21, Cell=100, Row=400;
+                       Sessions=15, Recent=16, ByToken=17, ByCost=18, Scope=19, Local=20, Account=21,
+                       Older=22, Newer=23, Cell=100, Row=400;
     internal const int Bar=34, BadgeW=65,BadgeH=26,PeekW=268,PeekH=474,Width=480,Height=310+Bar,Gap=7,PageSize=6;
     internal Rectangle Badge, Panel;
     internal float Scale;
@@ -142,8 +143,22 @@ internal sealed class Anchor {
     }}
     internal UpdateAgent.State UpdateStatus=new UpdateAgent.State("检查更新");
     internal bool HasOffer {get{return UpdateStatus.Version!=null;}}
-    internal int DetailHeight {get{return PeekH+(HasOffer?36:0);}}
-    internal Rectangle UpdateButton {get{return HasOffer?new Rectangle(140,440,117,30):Button(UpdateId);}}
+    internal int CompactionCount {get;private set;}
+    internal int CompactionIndex {get;private set;}
+    internal int CompactionHeight {get{return CompactionCount>0?62:0;}}
+    internal void ObserveCompactions(Reading data){
+        // A recent-activity fallback is not necessarily the selected conversation.
+        int count=data.ok&&data.source=="id"&&data.compactions!=null?data.compactions.Length:0;
+        if(CompactionCount==count)return;
+        CompactionCount=count;
+        CompactionIndex=Math.Max(0,count-1);
+        Cancel();Hot=0;Revision++;
+    }
+    internal int DetailHeight {get{return PeekH+CompactionHeight+(HasOffer?36:0);}}
+    internal Rectangle UpdateButton {get{
+        var b=HasOffer?new Rectangle(140,440,117,30):Button(UpdateId);
+        b.Offset(0,CompactionHeight);return b;
+    }}
     internal string Period="all";
     internal bool WantsRefresh, Quitting;
     private long enter=-1,leave=-1;
@@ -166,6 +181,7 @@ internal sealed class Anchor {
     internal int Columns {get{return Period=="all"?26:IsAccount?(Period=="30"?10:7):Period=="30"?30:24;}}
     internal int Rows {get{return Period=="all"?7:IsAccount?(Period=="30"?3:1):Period=="30"?6:7;}}
     internal void Reset(){
+        CompactionIndex=Math.Max(0,CompactionCount-1);
         accountUntil=-1;
         IsAccount=WantsAccount=AccountBusy=false;
         VisibleList=null;pressedLink=null;OpenFailed=false;
@@ -181,6 +197,8 @@ internal sealed class Anchor {
             case Back:return new Rectangle(7,7,86,26);
             case Local:return new Rectangle(158,7,82,26);
             case Account:return new Rectangle(240,7,82,26);
+            case Older:return new Rectangle(168,146,25,28);
+            case Newer:return new Rectangle(233,146,25,28);
             case Refresh:return new Rectangle(411,7,26,26);
             case Sessions:return new Rectangle(105,7,44,26);
             case Recent:return new Rectangle(12,38,208,26);
@@ -207,7 +225,10 @@ internal sealed class Anchor {
         if(Mode==View.Closed || !Panel.Contains(point) || Scale<=0)return 0;
         Point p=new Point((int)((point.X-Panel.Left)/Scale),(int)((point.Y-Panel.Top)/Scale));
         if(SessionVisible){
+            if(CompactionIndex>0&&Button(Older).Contains(p))return Older;
+            if(CompactionIndex+1<CompactionCount&&Button(Newer).Contains(p))return Newer;
             if(UpdateButton.Contains(p)&&!UpdateStatus.Busy)return UpdateId;
+            p.Y-=CompactionHeight;
             if(HasOffer)p.Y-=36;
             if(Button(Link).Contains(p))return Link;
             if(Button(Quit).Contains(p))return Quit;
@@ -240,6 +261,12 @@ internal sealed class Anchor {
         return 0;
     }
     internal bool Wheel(Point p,int delta){
+        if(SessionVisible&&CompactionCount>1&&delta!=0&&Panel.Contains(p)&&
+           p.Y-Panel.Y>=141*Scale&&p.Y-Panel.Y<(141+CompactionHeight)*Scale){
+            int index=Math.Max(0,Math.Min(CompactionCount-1,CompactionIndex-Math.Sign(delta)));
+            if(index!=CompactionIndex){CompactionIndex=index;Cancel();Hot=0;Revision++;}
+            return true;
+        }
         if(Mode!=View.History||!(ListTab||ModelTab)||!Panel.Contains(p)||delta==0)return false;
         int end=Math.Max(0,(ItemCount-1)/PageSize);
         int to=Math.Min(end,Math.Max(0,Page-Math.Sign(delta)));
@@ -278,6 +305,8 @@ internal sealed class Anchor {
                 }
                 break;
             case Quit: Quitting=true; break;
+            case Older:CompactionIndex--;break;
+            case Newer:CompactionIndex++;break;
             case Close: Collapse();return;
             case Local: IsAccount=WantsAccount=AccountBusy=false;break;
             case Account:

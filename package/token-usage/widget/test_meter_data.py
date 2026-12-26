@@ -3,6 +3,7 @@ import io
 import json
 import sqlite3
 from compression import zstd
+from datetime import datetime
 import sys
 import tempfile
 import unittest
@@ -27,6 +28,13 @@ snapshot = event("event_msg", 2, type="token_count", info=dict(
     last_token_usage=usage, total_token_usage=usage, model_context_window=1000))
 modern = event("token_usage_record", 2, response_id="first", usage=usage)
 parts = ("ctxFresh", "ctxRead", "ctxOutput")
+
+
+def count(sec, used, limit):
+    # Compaction preserves the lifetime counter even when the current window changes.
+    return event("event_msg", sec, type="token_count", info=dict(
+        last_token_usage=dict(total_tokens=used, input_tokens=0, output_tokens=0),
+        model_context_window=limit, total_token_usage=usage))
 
 
 class MeterTests(unittest.TestCase):
@@ -76,6 +84,36 @@ class MeterTests(unittest.TestCase):
         self.assertEqual([legacy[k] for k in parts], [40, 60, 30])
         self.raw += modern + snapshot + event("token_usage_record", 4, response_id="second", usage=usage)
         self.assertEqual(self.data.update()["tokens"], 260)
+
+    def test_compaction_live_tail_and_reload(self):
+        mark = event("compacted", 4, replacement_history=["PRIVATE" * 100000])
+        self.raw += modern + snapshot + count(3, 950, 1000) + mark[:-1]
+        self.assertEqual(self.data.update()["compactions"], [])
+        self.raw += b"\n"
+        partial = self.data.update()
+        stamp = datetime.fromisoformat("2026-12-25T00:00:04Z").astimezone().strftime("%Y-%m-%d %H:%M:%S")
+        self.assertEqual(partial["compactions"], [dict(at=stamp, before=.95, after=None)])
+        self.assertNotIn("PRIVATE", json.dumps(partial))
+        self.raw += mark + context + count(5, 200, 1250) + count(6, 100, 1250)
+        report = self.data.update()
+        self.assertEqual(report["compactions"], [dict(at=stamp, before=.95, after=.16)])
+        self.assertEqual((report["used"], report["tokens"], report["calls"]), (100, 130, 1))
+        self.assertIsNone(partial["compactions"][0]["after"])
+        self.assertEqual(self.data.update(), report)
+        self.raw = modern + snapshot
+        self.assertEqual(self.data.update()["compactions"], [])
+
+    def test_markers_missing_samples_and_ordinary_context_drops(self):
+        self.raw += modern + count(2, 800, 1000) + count(3, 20, 1000)
+        self.raw += event("response_item", 4, type="compacted") + event("event_msg", 5, type="compacted")
+        self.assertEqual(self.data.update()["compactions"], [])
+        self.raw += event("compacted", 6) + event("compacted", 7)
+        self.raw += count(8, 10, None) + count(9, -1, 500) + count(10, 10, 0) + count(11, True, 500)
+        rows = self.data.update()["compactions"]
+        self.assertEqual([(r["before"], r["after"]) for r in rows], [(.02, None), (None, None)])
+        self.raw += count(12, 0, 500) + count(13, 501, 500) + event("compacted", 14)
+        rows = self.data.update()["compactions"]
+        self.assertEqual([(r["before"], r["after"]) for r in rows], [(.02, None), (None, 0), (1, None)])
 
     def test_context_only_tracks_complete_consistent_snapshots(self):
         self.raw += modern
@@ -158,6 +196,19 @@ class RolloutPathTests(unittest.TestCase):
         self.write(archived.with_suffix(".jsonl.zst"))
         self.check_usage(archived)
         self.assertFalse(self.query(archived.with_name(self.other+".jsonl"))["ok"])
+
+    def test_compaction_in_plain_and_zstd(self):
+        self.write(self.path)
+        raw = self.path.read_bytes() + event("compacted", 3, message="PRIVATE" * 100000) + count(4, 20, 1000)
+        self.path.write_bytes(raw)
+        plain = self.query(self.path)
+        self.assertEqual(plain["compactions"][0]["before"], .13)
+        self.assertEqual(plain["compactions"][0]["after"], .02)
+        archive = self.path.with_suffix(".jsonl.zst")
+        archive.write_bytes(zstd.compress(raw))
+        self.assertEqual(self.query(archive), plain)
+        self.assertEqual(self.query(archive), plain)
+        self.assertNotIn("PRIVATE", json.dumps(plain))
 
     def test_compressed_sibling_and_explicit_path(self):
         compressed = self.path.with_suffix(".jsonl.zst")

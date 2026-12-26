@@ -207,12 +207,13 @@ internal sealed class MeterContext : ApplicationContext {
                 anchor.Cancel();anchor.UpdateStatus=status;anchor.Revision++;
             }
             var prior=anchor.Location;
+            var data=reader.Current??waiting;
+            anchor.ObserveCompactions(data);
             anchor.Update(area,scale,Desktop.Mouse,now,anchor.Pinned && Bubble.ButtonDown);
             if(!anchor.IsAccount)renderedAccount=null;
             bool opening=anchor.SessionVisible&&!details;
             details=anchor.SessionVisible;
-            var current=reader.Current;
-            if(!shown||opening||now>=next||(current!=null&&current.state=="switching"&&!reader.Busy)){
+            if(!shown||opening||now>=next||(data.state=="switching"&&!reader.Busy)){
                 reader.Request(pid.ToString());next=now+(details?500:1500);
             }
             // Give the local route check one frame before showing old data.
@@ -234,7 +235,6 @@ internal sealed class MeterContext : ApplicationContext {
                     anchor.WantsRefresh=false;
                 }
             }
-            var data=reader.Current??waiting;
             bool changed=stats.Accept(history.Current);
             if(stats.Live&&!wasLoaded){loaded.Set();wasLoaded=true;}
             // Only a live, error-free local total may be used for the same-day comparison.

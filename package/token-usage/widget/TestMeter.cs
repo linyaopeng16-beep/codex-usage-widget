@@ -22,7 +22,7 @@ internal static class TestMeter {
         if(a.Mode==View.History&&id!=Anchor.Back&&id!=Anchor.Local&&id!=Anchor.Account&&id!=Anchor.Close&&id!=Anchor.Refresh)
             p.Y+=Anchor.Bar;
         if(id==Anchor.UpdateId)p=Center(a.UpdateButton);
-        if(a.HasOffer&&(id==Anchor.Link||id==Anchor.Quit))p.Y+=36;
+        if(id==Anchor.Link||id==Anchor.Quit)p.Y+=a.CompactionHeight+(a.HasOffer?36:0);
         return new Point(a.Panel.Left+(int)(p.X*a.Scale),a.Panel.Top+(int)(p.Y*a.Scale));
     }
     static void Click(Anchor a,int id){
@@ -31,6 +31,7 @@ internal static class TestMeter {
         a.Press(pt);a.Release(pt);
     }
     static void Layout(Rectangle r,float s){
+        CheckCompactions(r,s);
         var a=new Anchor();Point away=new Point(r.Left-50,r.Top-50);
         a.Update(r,s,away,0,false);
         var start=a.Badge;var pt=Center(start);
@@ -126,6 +127,51 @@ internal static class TestMeter {
         Click(a,Anchor.Back);a.Update(r,s,away,5170,false);
         Check(a.SessionVisible&&a.HasOffer,"updates survive history");
         Click(a,Anchor.Quit);Check(a.Quitting,"exit from pinned details");
+    }
+    static void CheckCompactions(Rectangle area,float scale){
+        var a=new Anchor{Mode=View.Session};
+        var d=new Reading{ok=true,source="id"};
+        a.ObserveCompactions(d);
+        Check(a.DetailHeight==Anchor.PeekH,"legacy snapshot has unchanged layout");
+        var first=new Compaction{at="2026-01-01 08:05:02",before=.81725,after=.1526};
+        var pending=new Compaction{at="2026-01-02 03:04:05",before=.9};
+        Check(Design.ContextChange(first)=="81.73% → 15.26%","precise compaction percentage");
+        Check(Design.ContextChange(pending)=="90.00% → —","do not infer missing usage");
+        Check(Design.ContextChange(new Compaction{after=0})=="— → 0.00%","zero differs from unknown");
+        d.compactions=new[]{first};
+        a.ObserveCompactions(d);a.Update(area,scale,Point.Empty,0,false);
+        Check(a.CompactionCount==1&&a.CompactionIndex==0&&area.Contains(a.Panel),"single event fits");
+        Check(a.Hit(Hit(a,Anchor.Older))==0&&a.Hit(Hit(a,Anchor.Newer))==0,"no navigation for one event");
+        using(var pic=Design.Render(a,d,null,false))Check(pic.Height>=a.Panel.Height,"compaction panel");
+        d.compactions=new[]{first,pending};
+        a.ObserveCompactions(d);a.Update(area,scale,Point.Empty,1,false);
+        Check(a.CompactionIndex==1&&a.Hit(Hit(a,Anchor.Newer))==0,"newest first");
+        Click(a,Anchor.Older);a.ObserveCompactions(d);
+        Check(a.CompactionIndex==0&&a.Hit(Hit(a,Anchor.Older))==0,"stable previous record");
+        Click(a,Anchor.Newer);
+        Check(a.Wheel(Hit(a,Anchor.Older),120)&&a.CompactionIndex==0,"scroll older");
+        Check(a.Wheel(Hit(a,Anchor.Newer),-120)&&a.CompactionIndex==1,"scroll newer");
+        Check(!a.Wheel(Hit(a,Anchor.Quit),120),"no scroll on footer");
+        foreach(bool offer in new[]{false,true}){
+            if(offer)a.UpdateStatus=new UpdateAgent.State("一键升级","2.0.0");
+            a.Update(area,scale,Point.Empty,2,false);
+            Check(area.Contains(a.Panel),"expanded panel inside bounds");
+            using(var pic=Design.Render(a,d,null,false)){}
+            Check(a.Hit(Hit(a,Anchor.Quit))==Anchor.Quit,"quit still accessible");
+            Click(a,Anchor.UpdateId);
+            Check(a.WantsUpdate&&a.InstallRequested==offer,"update still accessible");
+            a.WantsUpdate=a.InstallRequested=false;
+            Click(a,Anchor.Link);a.Update(area,scale,Point.Empty,3,false);
+            Check(a.Mode==View.History,"history link after compression");
+            Click(a,Anchor.Back);a.Update(area,scale,Point.Empty,4,false);
+        }
+        a.Mode=View.Peek;Click(a,Anchor.Older);
+        Check(a.CompactionIndex==0,"paging in hover preview");
+        a.Reset();Check(a.CompactionIndex==1,"newest on reopen");
+        d.source="recent";a.ObserveCompactions(d);
+        Check(a.CompactionCount==0,"never show another thread's events on a fallback");
+        d.source="id";a.ObserveCompactions(d);a.ObserveCompactions(new Reading{state="switching"});
+        Check(a.CompactionCount==0&&a.CompactionHeight==0,"no cross-thread event leak");
     }
     static void CheckAccount(Anchor a){
         Check(!a.IsAccount&&!a.WantsAccount,"local by default");
@@ -300,6 +346,7 @@ internal static class TestMeter {
         Application.EnableVisualStyles();
         foreach(float s in new float[]{1,1.25f,1.5f,2})Layout(new Rectangle(-1300,340,1280,970),s);
         Layout(new Rectangle(5,50,348,322),1);
+        Console.WriteLine("Compaction count, precision, missing sides, paging, layout and footer hit tests OK");
         Console.WriteLine("DPI, position, direct click, hover-to-pin, dismissal, history link, back from heatmap/models and heatmap targets OK");
         Check(Design.Money(.121724,0)=="¥0.8156"&&Design.Money(1,0)=="¥6.7004","CNY rate");
         Check(Design.Money(11.7389,0)=="¥78.6553"&&Design.Money(0,0)=="¥0.0000","CNY format");
@@ -360,7 +407,7 @@ internal static class TestMeter {
                         var x=now.Current;
                         if(x!=null&&x.ok){
                             if(x.ctxFresh.HasValue)Check(x.ctxFresh+x.ctxRead+x.ctxOutput==x.used,"context breakdown");
-                            var live=new Anchor();live.Update(area,1,Point.Empty,0,false);
+                            var live=new Anchor();live.ObserveCompactions(x);live.Update(area,1,Point.Empty,0,false);
                             Click(live,Anchor.BadgeId);
                             live.Update(area,1,Point.Empty,1,false);
                             live.Update(area,1,Point.Empty,650,false);

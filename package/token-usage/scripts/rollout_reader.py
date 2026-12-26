@@ -40,7 +40,7 @@ def read_line(stream):
     return head + (b"\n" if tail.endswith(b"\n") else b"")
 
 
-def accounting_lines(path, *, expected_id=None, messages=None, turns=None, stats=None):
+def accounting_lines(path, *, expected_id=None, messages=None, turns=None, stats=None, on_compacted=None):
     """Yield only accounting events. No extracted file, subprocess or chat text."""
     opener = zstd.open if path.suffix == ".zst" else open
     verified = False
@@ -51,6 +51,10 @@ def accounting_lines(path, *, expected_id=None, messages=None, turns=None, stats
             if not tag_match:
                 continue
             tag = tag_match[1]
+            if tag == b"compacted":
+                if on_compacted is not None:
+                    on_compacted(head.partition(b'"payload"')[0])
+                continue
             if tag in (b"event_msg", b"response_item"):
                 action_match = _ACTION.search(head)
                 if not action_match:
