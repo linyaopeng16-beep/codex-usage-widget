@@ -87,6 +87,7 @@ internal sealed class SessionList {
 }
 internal sealed class AccountUsage {
     public bool ok {get;set;}
+    public bool partial {get;set;}
     public string error {get;set;}
     public string stamp {get;set;}
     public string today {get;set;}
@@ -272,7 +273,7 @@ internal static partial class Design {
         T(g,label,107,foot,79,12.2f,a.HasOffer?Quiet:over?Ink:Blue,1);
         T(g,"退出挂件",187,foot,67,12.2f,a.Hot==Anchor.Quit?C(0xFF9585):Quiet,2);
     }
-    internal static Bitmap Render(Anchor a,Reading d,History hist,bool refreshing,bool failed=false,AccountUsage account=null,DeviceUsage devices=null){
+    internal static Bitmap Render(Anchor a,Reading d,History hist,bool refreshing,bool failed=false,AccountUsage account=null){
         var image=new Bitmap(a.Size.Width,a.Size.Height,PixelFormat.Format32bppPArgb);
         using(var g=Graphics.FromImage(image)){
             g.Clear(Color.Transparent);
@@ -280,7 +281,7 @@ internal static partial class Design {
             g.PixelOffsetMode=PixelOffsetMode.HighQuality;
             g.ScaleTransform(a.Scale,a.Scale);
             if(a.SessionVisible)Peek(g,d,a);
-            if(a.Mode==View.History)Dashboard(g,a,hist,refreshing,failed,account,devices);
+            if(a.Mode==View.History)Dashboard(g,a,hist,refreshing,failed,account);
             g.ResetTransform();
             g.TranslateTransform(a.Badge.X-a.Location.X,a.Badge.Y-a.Location.Y);
             g.ScaleTransform(a.Scale,a.Scale);

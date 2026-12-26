@@ -34,9 +34,12 @@ internal sealed class Reader<T> : IDisposable where T : class, new() {
         p.ErrorDataReceived+=delegate { }; p.BeginErrorReadLine();
         return p;
     }
-    public void Request(string query) {
+    public void Request(string query,Func<T,bool> more=null) {
         if(stopping || Interlocked.CompareExchange(ref busy,1,0)!=0)return;
+        // A progressive request must never expose an earlier account's result.
+        if(more!=null){last=null;previous=null;}
         ThreadPool.QueueUserWorkItem(delegate {
+            bool received=false;
             try {
                 Process p;
                 lock(gate) {
@@ -49,16 +52,22 @@ internal sealed class Reader<T> : IDisposable where T : class, new() {
                 }
                 p.StandardInput.WriteLine(query);
                 p.StandardInput.Flush();
-                var task=p.StandardOutput.ReadLineAsync();
-                if(!task.Wait(timeout))throw new TimeoutException();
-                string line=task.Result;
-                if(String.IsNullOrEmpty(line) || line.Length>2097152)throw new InvalidDataException();
-                if(line!=previous) {
-                    last=new JavaScriptSerializer().Deserialize<T>(line)??new T();
-                    previous=line;
+                for(int part=0;part<2;part++){
+                    var task=p.StandardOutput.ReadLineAsync();
+                    if(!task.Wait(timeout))throw new TimeoutException();
+                    string line=task.Result;
+                    if(String.IsNullOrEmpty(line) || line.Length>2097152)throw new InvalidDataException();
+                    if(line!=previous) {
+                        last=new JavaScriptSerializer().Deserialize<T>(line)??new T();
+                        previous=line;
+                    }
+                    if(more==null||!more(last))break;
+                    if(part!=0)throw new InvalidDataException();
+                    received=true;
                 }
             } catch(Exception) {
-                last=new T();previous=null;CloseChild();
+                if(!received)last=new T();
+                previous=null;CloseChild();
             } finally {Interlocked.Exchange(ref busy,0);}
         });
     }
@@ -150,8 +159,6 @@ internal sealed class MeterContext : ApplicationContext {
     private readonly Reader<History> history=new Reader<History>("history.py");
     // Keep account snapshots separate from local history, its disk cache and its refresh timer.
     private readonly Reader<AccountUsage> account=new Reader<AccountUsage>("account.py",18000);
-    private readonly DeviceSync devices=new DeviceSync();
-    private DeviceUsage renderedDevices;
     private readonly HistoryState stats=new HistoryState(HistoryState.CacheFile);
     private readonly Reading waiting=new Reading();
     private readonly EventWaitHandle visible=new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\CodexUsageWidget.Visible");
@@ -182,7 +189,7 @@ internal sealed class MeterContext : ApplicationContext {
     private void Conceal(){
         if(shown){
             Desktop.Hide(bubble.Handle);
-            shown=details=false;visible.Reset();anchor.Reset();renderedAccount=null;renderedDevices=null;
+            shown=details=false;visible.Reset();anchor.Reset();renderedAccount=null;
         }
         timer.Interval=380;
     }
@@ -190,20 +197,9 @@ internal sealed class MeterContext : ApplicationContext {
         try{
             var fg=Desktop.Foreground;
             int pid;Rectangle area;float scale;
-            long now=clock.ElapsedMilliseconds;
-            if(!Desktop.Host(fg,out pid,out area,out scale)){Conceal();devices.Poll(0,now,anchor);return;}
+            if(!Desktop.Host(fg,out pid,out area,out scale)){Conceal();return;}
             if(fg!=host){host=fg;anchor.Reset();next=0;}
-            if(anchor.DeviceAction!=0){
-                int action=anchor.DeviceAction;anchor.DeviceAction=0;
-                timer.Stop();
-                try{
-                    if(action!=Anchor.Disconnect){Desktop.Hide(bubble.Handle);shown=false;visible.Reset();}
-                    devices.Configure(action,pid,now);
-                }finally{timer.Start();}
-                if(Desktop.Foreground!=fg){anchor.Reset();return;}
-                now=clock.ElapsedMilliseconds;
-            }
-            devices.Poll(pid,now,anchor);
+            long now=clock.ElapsedMilliseconds;
             updates.Poll(now,anchor.WantsUpdate,anchor.InstallRequested);
             anchor.WantsUpdate=anchor.InstallRequested=false;
             var status=updates.Current;
@@ -221,13 +217,10 @@ internal sealed class MeterContext : ApplicationContext {
             }
             // Give the local route check one frame before showing old data.
             if(opening&&reader.Busy){timer.Interval=16;return;}
-            bool open=anchor.Mode==View.History&&anchor.IsLocal;
+            bool open=anchor.Mode==View.History&&!anchor.IsAccount;
             bool remote=anchor.Mode==View.History&&anchor.IsAccount;
-            bool multi=anchor.Mode==View.History&&anchor.IsDevices;
-            if(remote && anchor.WantsAccount && !account.Busy){
-                account.Request("refresh");
-                anchor.WantsAccount=false;
-            }
+            if(anchor.BeginAccount(now,account.Busy,account.Current))
+                account.Request("stream",result=>result.partial);
             // Page requests reuse the same worker's in-memory deduplicated history.
             // During a scan, let the UI change tabs freely and send the newest key once idle.
             string desired=open&&anchor.ListTab?anchor.ListKey:null;
@@ -246,17 +239,19 @@ internal sealed class MeterContext : ApplicationContext {
             if(stats.Live&&!wasLoaded){loaded.Set();wasLoaded=true;}
             // Only a live, error-free local total may be used for the same-day comparison.
             var snapshot=open||(remote&&stats.Live&&stats.Current.errors==0)?stats.Current:null;
-            bool updating=multi?devices.Busy:remote?(anchor.WantsAccount||account.Busy):(open&&history.Busy);
+            bool updating=remote?(anchor.WantsAccount||account.Busy):(open&&history.Busy);
             anchor.AccountBusy=remote&&updating;
-            // Reuse the visible result only during a refresh of this same open view.
-            var usage=remote?(updating?renderedAccount:account.Current):null;
-            var shared=multi?(updating?renderedDevices:devices.Current):null;
+            // Show the first Token report immediately. On a manual refresh keep
+            // the complete panel stable until the new quota fields are ready.
+            var usage=remote&&!anchor.WantsAccount?account.Current:null;
+            if(remote&&updating&&!anchor.WantsAccount&&renderedAccount!=null&&renderedAccount.ok&&
+               (usage==null||(usage.partial&&!renderedAccount.partial)))usage=renderedAccount;
             bool repaint=!shown||lastRevision!=anchor.Revision||data!=rendered||
-                         renderedHistory!=snapshot||renderedAccount!=usage||renderedDevices!=shared||busy!=updating||(open&&changed);
+                         renderedHistory!=snapshot||renderedAccount!=usage||busy!=updating||(open&&changed);
             if(repaint){
-                using(var art=Design.Render(anchor,data,snapshot,updating,stats.Failed,usage,shared))
+                using(var art=Design.Render(anchor,data,snapshot,updating,stats.Failed,usage))
                     Desktop.Paint(bubble.Handle,art,anchor.Location);
-                renderedAccount=usage;renderedDevices=shared;
+                renderedAccount=usage;
                 lastRevision=anchor.Revision;rendered=data;renderedHistory=snapshot;busy=updating;
                 if(data.ok)ready.Set();else ready.Reset();
             }
@@ -271,7 +266,7 @@ internal sealed class MeterContext : ApplicationContext {
     private bool wasLoaded;
     protected override void Dispose(bool disposing) {
         if(disposing){
-            updates.Stop();timer.Stop();timer.Dispose();bubble.Dispose();reader.Dispose();history.Dispose();account.Dispose();devices.Dispose();
+            updates.Stop();timer.Stop();timer.Dispose();bubble.Dispose();reader.Dispose();history.Dispose();account.Dispose();
             visible.Dispose();ready.Dispose();loaded.Dispose();
         }
         base.Dispose(disposing);
@@ -287,7 +282,7 @@ internal static class Program {
                 if(UpdateAgent.Local==null)return 4;
                 var dir=AppDomain.CurrentDomain.BaseDirectory;
                 var python=Path.GetFullPath(Path.Combine(dir,"..","runtime","python.exe"));
-                var psi=new ProcessStartInfo(python,"-I -B -X utf8 -c \"import sys,sqlite3,compression.zstd;sys.path.insert(0,'.');import meter_server,history,account,devices;assert history.dash.tu.load_pricing_catalog(env={})\"");
+                var psi=new ProcessStartInfo(python,"-I -B -X utf8 -c \"import sys,sqlite3,compression.zstd;sys.path.insert(0,'.');import meter_server,history,account;assert history.dash.tu.load_pricing_catalog(env={})\"");
                 psi.UseShellExecute=false;psi.WorkingDirectory=dir;psi.CreateNoWindow=true;
                 using(var worker=Process.Start(psi)){
                     if(!worker.WaitForExit(10000)||worker.ExitCode!=0)return 4;

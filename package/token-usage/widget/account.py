@@ -99,7 +99,7 @@ def _read(child, method, number, **kwargs):
         raise Unavailable("unavailable")
 
 
-def refresh(timeout=12, limits_timeout=3):
+def refresh(timeout=12, limits_timeout=3, on_usage=None):
     cli = executable()
     if not cli:
         return dict(ok=False, error="missing")
@@ -123,6 +123,11 @@ def refresh(timeout=12, limits_timeout=3):
             _send(child, dict(method="initialized"))
             usage = _read(child, "account/usage/read", 1)
             queried = datetime.now()
+            first = snapshot(usage, {}, queried)
+            if not first["ok"]:
+                return first
+            if on_usage is not None:
+                on_usage(dict(first, partial=True))
             # A slow optional quota lookup must not stall an already successful Token query.
             quota_timer = Timer(limits_timeout, expire)
             quota_timer.start()
@@ -148,14 +153,28 @@ def refresh(timeout=12, limits_timeout=3):
                 child.kill()
 
 
-if __name__ == "__main__":
-    for command in sys.stdin:
+def serve(commands, emit):
+    for command in commands:
         try:
-            report = refresh() if command.strip() == "refresh" else dict(ok=False, error="unavailable")
-            reply = json.dumps(report, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
-        except Exception:
-            reply = '{"ok":false,"error":"unavailable"}'
-        try:
-            print(reply, flush=True)
+            action = command.strip()
+            if action == "stream":
+                report = refresh(on_usage=emit)
+            elif action == "refresh":
+                report = refresh()  # Preserve the original one-line protocol.
+            else:
+                report = dict(ok=False, error="unavailable")
         except BrokenPipeError:
             break
+        except Exception:
+            report = dict(ok=False, error="unavailable")
+        emit(report)
+
+
+if __name__ == "__main__":
+    def send(report):
+        print(json.dumps(report, separators=(",", ":"), ensure_ascii=True, allow_nan=False), flush=True)
+
+    try:
+        serve(sys.stdin, send)
+    except BrokenPipeError:
+        pass

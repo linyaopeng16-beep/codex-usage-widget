@@ -18,26 +18,23 @@ internal static partial class Design {
         int h=hour.Value;
         return (h<6?"凌晨 ":h<12?"上午 ":h==12?"中午 ":"下午 ")+((h+11)%12+1)+" 点";
     }
-    static void Dashboard(Graphics g,Anchor a,History h,bool updating,bool failed,AccountUsage account,DeviceUsage devices) {
+    static void Dashboard(Graphics g,Anchor a,History h,bool updating,bool failed,AccountUsage account) {
         Round(g,1,1,Anchor.Width-2,Anchor.Height-2,10,C(0x303030));
         bool valid=h!=null&&h.ok&&h.periods!=null&&h.periods.ContainsKey(a.Period);
         if(a.Hot==Anchor.Back)Round(g,8,9,84,22,5,Mid);
         Color back=a.Hot==Anchor.Back?Ink:Blue;
         Stroke(g,back,1.5f,P(22,15),P(17,20),P(22,25));
         T(g,"返回明细",30,20,61,12.4f,back);
-        Round(g,100,7,226,26,7,Base);
-        Pill(g,a,Anchor.Local,"本机统计",a.IsLocal);
+        Round(g,158,7,164,26,7,Base);
+        Pill(g,a,Anchor.Local,"本机统计",!a.IsAccount);
         Pill(g,a,Anchor.Account,"账号统计",a.IsAccount);
-        Pill(g,a,Anchor.Devices,"多设备统计",a.IsDevices);
         if(a.Hot==Anchor.Refresh)Round(g,412,9,24,22,5,Mid);
         Color rc=a.Hot==Anchor.Refresh||updating?Blue:Quiet;
         using(var pen=new Pen(rc,1.4f))g.DrawArc(pen,418.5f,14.5f,11,11,9,315);
         Stroke(g,rc,1.4f,P(425,17),P(429,17),P(429,13));
         string stamp=valid?(h.today==DateId(DateTime.Today)?h.stamp:h.today.Substring(5).Replace('-','/')):"";
-        if(updating)T(g,"更新中",331,20,73,11.8f,Quiet,2);
-        else if(a.IsDevices){
-            if(devices!=null&&devices.stamp!=null)T(g,"读取 "+devices.stamp,331,20,73,12,Dim,2);
-        }else if(a.IsAccount){
+        if(updating)T(g,a.IsAccount&&account!=null&&account.partial?"读取额度":"更新中",331,20,73,11.8f,Quiet,2);
+        else if(a.IsAccount){
             if(account!=null&&account.ok)T(g,"查询 "+account.stamp,331,20,73,12,Dim,2);
         }else if(a.ListTab&&a.OpenFailed)T(g,"打开失败",331,20,73,11.8f,C(0xFFCC90),2);
         else if(failed)T(g,"刷新失败",331,20,73,11.8f,C(0xFFCC90),2);
@@ -47,11 +44,9 @@ internal static partial class Design {
         var xc=a.Hot==Anchor.Close?Ink:Quiet;
         Stroke(g,xc,1.45f,P(455,16),P(463,24));Stroke(g,xc,1.45f,P(455,24),P(463,16));
         g.TranslateTransform(0,Anchor.Bar);
-        if(a.IsDevices){DevicesPanel(g,a,devices,updating);if(a.DeviceCount==0)return;}
         Pill(g,a,Anchor.All,"全部",a.Period=="all");
         Pill(g,a,Anchor.Month,"30 天",a.Period=="30");
         Pill(g,a,Anchor.Week,"7 天",a.Period=="7");
-        if(a.IsDevices)return;
         if(a.IsAccount){AccountPanel(g,a,account,updating,h);return;}
         Pill(g,a,Anchor.Overview,"概览",a.Tab==Anchor.Overview);
         Pill(g,a,Anchor.Models,"模型",a.ModelTab);

@@ -78,6 +78,32 @@ class AccountTests(unittest.TestCase):
         self.child()
         self.assertEqual(a.refresh(), dict(ok=False, error="unavailable"))
 
+    def test_stream_sends_usage_before_requesting_quota(self):
+        proc = self.child(dict(id=0, result={}),
+                          dict(id=1, result=dict(summary=dict(lifetimeTokens=999), private="hidden")),
+                          dict(id=2, result=dict(rateLimits=dict(primary=dict(usedPercent=20, windowDurationMins=300)))))
+        outputs = []
+        a.serve(["stream"], lambda row: outputs.append((proc.stdin.write.call_count, row)))
+        self.assertEqual([n for n, _ in outputs], [3, 4])
+        first, last = (row for _, row in outputs)
+        self.assertTrue(first["partial"])
+        self.assertEqual(first["lifetime"], last["lifetime"])
+        self.assertNotIn("fiveHourRemaining", first)
+        self.assertNotIn("partial", last)
+        self.assertEqual(last["fiveHourRemaining"], 80)
+        self.assertNotIn("hidden", str(outputs))
+
+    def test_legacy_protocol_and_denied_stream_are_single_reply(self):
+        self.child(dict(id=0, result={}), dict(id=1, result=dict(summary=dict(lifetimeTokens=999))),
+                   dict(id=2, result={}))
+        outputs = []
+        a.serve(["refresh"], outputs.append)
+        self.assertEqual(len(outputs), 1)
+        self.assertNotIn("partial", outputs[0])
+        self.child(dict(id=0, result={}), dict(id=1, error=dict(message="401")))
+        a.serve(["stream"], outputs.append)
+        self.assertEqual(outputs[1:], [dict(ok=False, error="auth")])
+
     def test_timeout_closes_child(self):
         proc = self.child()
         done = Event()
