@@ -14,6 +14,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
@@ -300,7 +301,8 @@ internal static class Setup {
         })) { }
     }
 
-    static int RunInstall(string target,int pid,bool testing,out string message) {
+    static int RunInstall(string target,int pid,bool testing,out string message,out bool settingsOnly) {
+        settingsOnly=false;
         message="";
         bool present=Exists(target);
         if(testing && present || pid>0 && !present) return 2;
@@ -323,6 +325,12 @@ internal static class Setup {
                     return 0;
                 }
                 if(next<=old) {
+                    // A matching installer can change the launch preference without reinstalling.
+                    if(next==old && pid==0 && !testing && SameWidget(target,files[Exe])) {
+                        settingsOnly=true;
+                        message="已安装 "+old+"，安装文件保持不变。\n可在下方调整随客户端启动的设置。";
+                        return 2;
+                    }
                     message="当前版本 "+old+"，安装包版本 "+next+"。\n只允许升级到更高版本，已保留原安装。";
                     return 2;
                 }
@@ -340,6 +348,15 @@ internal static class Setup {
         }
     }
 
+    static bool SameWidget(string folder,ZipArchiveEntry entry) {
+        using(var local=File.OpenRead(Under(folder,Exe)))
+        using(var embedded=entry.Open())
+        using(var sha=System.Security.Cryptography.SHA256.Create()) {
+            return local.Length==entry.Length && Convert.ToBase64String(sha.ComputeHash(local))==
+                   Convert.ToBase64String(sha.ComputeHash(embedded));
+        }
+    }
+
     [STAThread]
     static int Main(string[] args) {
         int pid=0;
@@ -352,13 +369,14 @@ internal static class Setup {
             Application.SetCompatibleTextRenderingDefault(false);
         }
         string target="", message="";
+        bool settingsOnly=false;
         int code=3;
         try {
             string home=Environment.GetEnvironmentVariable("CODEX_HOME");
             if(String.IsNullOrWhiteSpace(home)) home=DefaultHome;
             target=Destination(testing?args[1]:Path.Combine(home,"skills","token-usage"));
             code=4;
-            code=RunInstall(target,pid,testing,out message);
+            code=RunInstall(target,pid,testing,out message,out settingsOnly);
             if(code==0 && !testing && message=="") {
                 code=5;
                 StartWidget(target,Path.GetDirectoryName(Path.GetDirectoryName(target)),false,false);
@@ -369,48 +387,141 @@ internal static class Setup {
         }
 #if !SETUP_TEST
         // Before WM_CLOSE, the active widget reports failures itself. Afterwards this process must do it.
-        if(testing || code==6 || (pid>0 && code!=8 && code!=9)) return code;
+        if(testing || code==6 || (pid>0 && code!=0 && code!=8 && code!=9)) return code;
         if(code==3 || code==4 || code==8 || code==9) {
             MessageBox.Show(message,"安装未完成",MessageBoxButtons.OK,MessageBoxIcon.Warning);
-        } else if(code==0 && message!="") {
-            MessageBox.Show(message,"升级完成",MessageBoxButtons.OK,MessageBoxIcon.Information);
         } else {
-            using(var form=new Result(target,code,message)) Application.Run(form);
+            using(var form=new Result(target,code,message,settingsOnly)) Application.Run(form);
         }
 #endif
         return code;
     }
 
-    sealed class Result : Form {
+    // Windows reports the packaged desktop application under a stable identity
+    // even when its display name or versioned install directory changes.
+    internal sealed class ClientStartup {
+        internal const string Name="Codex Meter - Start with Codex";
+        const string Channel="Microsoft-Windows-AppModel-Runtime/Admin";
+        const string Query="<QueryList><Query Id='0' Path='"+Channel+"'><Select Path='"+Channel+"'>"+
+            "*[System[Provider[@Name='Microsoft-Windows-AppModel-Runtime'] and EventID=201] and "+
+            "EventData[Data[@Name='ApplicationName']='OpenAI.Codex_2p2nqsd0c76g0!App']]</Select></Query></QueryList>";
+        const int InteractiveToken=3, CreateOnly=2;
+        readonly string folder,exe,name;
+        readonly SecurityIdentifier user;
+        readonly dynamic service,root;
+
+        internal ClientStartup(string directory,string taskName) {
+            folder=directory;
+            exe=Under(folder,Exe);
+            name=taskName;
+            using(var identity=WindowsIdentity.GetCurrent()) user=identity.User;
+            service=Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service",true));
+            service.Connect();
+            root=service.GetFolder(@"\");
+        }
+
+        bool OwnedByUser(string owner) {
+            return user.Value==owner || user.Equals(new NTAccount(owner).Translate(typeof(SecurityIdentifier)));
+        }
+
+        dynamic Existing() {
+            dynamic task;
+            try { task=root.GetTask(name); }
+            catch(FileNotFoundException) { return null; }
+            catch(COMException ex) { if(ex.ErrorCode==unchecked((int)0x80070002)) return null; throw; }
+            dynamic d=task.Definition;
+            if(d.Principal.LogonType!=InteractiveToken || d.Principal.RunLevel!=0 ||
+               !OwnedByUser((string)d.Principal.UserId) || d.Actions.Count!=1 || d.Triggers.Count!=1 ||
+               d.Actions[1].Type!=0 || !String.IsNullOrEmpty((string)d.Actions[1].Arguments) ||
+               !String.Equals((string)d.Actions[1].Path,exe,StringComparison.OrdinalIgnoreCase) ||
+               !String.Equals((string)d.Actions[1].WorkingDirectory,Path.GetDirectoryName(exe),StringComparison.OrdinalIgnoreCase) ||
+               d.Triggers[1].Type!=0 || !d.Triggers[1].Enabled || d.Triggers[1].Subscription!=Query)
+                throw new InvalidDataException("同名任务与本次安装不匹配，已保留原任务。");
+            return task;
+        }
+
+        internal bool Enabled {
+            get { dynamic task=Existing(); return task!=null && task.Enabled; }
+        }
+
+        internal void SetEnabled(bool enabled) {
+            if(enabled && Installed(folder)==null)
+                throw new IOException("挂件目录已变更，请检查安装位置。");
+            dynamic task=Existing();
+            if(task!=null) {
+                // Also recognizes the original local task. Never redefine it.
+                if(task.Enabled!=enabled) task.Enabled=enabled;
+            } else if(enabled) {
+                dynamic d=service.NewTask(0);
+                d.RegistrationInfo.Description="当前用户打开 ChatGPT / Codex 桌面客户端时启动 Codex Meter。";
+                d.Principal.UserId=user.Value;
+                d.Principal.LogonType=InteractiveToken;
+                d.Principal.RunLevel=0;
+                d.Settings.Hidden=false;
+                d.Settings.MultipleInstances=2; // Ignore a second launch while already running.
+                d.Settings.ExecutionTimeLimit="PT0S";
+                d.Settings.DisallowStartIfOnBatteries=false;
+                d.Settings.StopIfGoingOnBatteries=false;
+                dynamic trigger=d.Triggers.Create(0);
+                trigger.Subscription=Query;
+                trigger.Enabled=true;
+                dynamic action=d.Actions.Create(0);
+                action.Path=exe;
+                action.WorkingDirectory=Path.GetDirectoryName(exe);
+                root.RegisterTaskDefinition(name,d,CreateOnly,user.Value,null,InteractiveToken,null);
+            }
+            if(Enabled!=enabled) throw new IOException("请在任务计划程序中核对启动状态。");
+        }
+    }
+
+    internal sealed class Result : Form {
         readonly string folder;
-        readonly CheckBox startup;
-        public Result(string directory,int code,string message) {
+        readonly CheckBox startup,client;
+        readonly ClientStartup launch;
+        bool initiallyEnabled;
+        public Result(string directory,int code,string message,bool settingsOnly=false,string taskName=ClientStartup.Name) {
             folder = directory;
-            bool installed = code == 0, upgrading = code == 6;
+            bool installed = code == 0 && message=="", upgraded = code == 0 && message!="", upgrading = code == 6;
+            bool offer=installed || upgraded || settingsOnly;
             Color clay = Color.FromArgb(169,70,39);
             SuspendLayout();
             AutoScaleDimensions = new SizeF(96,96);
             AutoScaleMode = AutoScaleMode.Dpi;
             Font = new Font("Microsoft YaHei UI",10);
             Text = "Codex 用量挂件";
-            ClientSize = new Size(490,326);
+            ClientSize = new Size(490,offer ? 358 : 326);
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             BackColor = Color.FromArgb(251,249,244);
             ForeColor = Color.FromArgb(45,41,37);
             MaximizeBox = MinimizeBox = ShowIcon = false;
             AddText("CODEX    /    TOKEN USAGE",24,24,9,true,clay);
-            AddText(installed ? "用量挂件已安装" : upgrading ? "升级用量挂件" : code == 2 ? "保留当前安装" : "安装完成，挂件未能启动",
+            AddText(installed ? "用量挂件已安装" : upgraded ? "用量挂件已升级" : settingsOnly ? "挂件启动设置" :
+                upgrading ? "升级用量挂件" : code == 2 ? "保留当前安装" : "安装完成，挂件未能启动",
                     56,46,19,true,ForeColor);
             AddText(installed ? "切回 Codex，在右下角悬停查看明细，单击即可固定。\n在新对话中输入 $token-usage 可查看用量看板。" :
-                upgrading || code == 2 ? message :
+                upgraded || upgrading || code == 2 ? message :
                 "请在安装目录中打开 widget 文件夹，\n手动运行 CodexUsageWidget.exe。",
-                112,58,10,false,ForeColor);
+                112,58,10,false,ForeColor).AutoEllipsis=true;
             var path = AddText(directory,176,28,9,false,Color.FromArgb(101,94,88));
             path.AutoEllipsis = true;
-            startup = new CheckBox { Text = "随 Windows 登录启动", AutoSize = true, Location = new Point(32,219), Visible = installed };
+            startup = new CheckBox { Text = "随 Windows 登录启动", AutoSize = true, Location = new Point(32,208), Visible = installed };
             Controls.Add(startup);
-            var open = new Button { Text = "打开目录", FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(32,258,120,40),
+            if(offer) {
+                client=new CheckBox { Text="随 ChatGPT / Codex 启动", AutoSize=true, Location=new Point(32,installed?235:208) };
+                Controls.Add(client);
+                string hint="通过 Windows 任务计划程序响应打包版客户端的启动事件。";
+                try {
+                    launch=new ClientStartup(directory,taskName);
+                    client.Checked=initiallyEnabled=launch.Enabled;
+                } catch(Exception ex) {
+                    client.Enabled=false;
+                    hint=ex is InvalidDataException ? ex.Message : "无法读取任务计划程序。请手动启动或使用 Windows 登录启动。";
+                }
+                AddText(hint,installed?263:238,25,9,false,Color.FromArgb(101,94,88));
+            }
+            int buttons=offer?294:258;
+            var open = new Button { Text = "打开目录", FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(32,buttons,120,40),
                                     ForeColor = clay, Enabled = Directory.Exists(directory) };
             open.FlatAppearance.BorderSize = 0;
             open.Click += delegate {
@@ -418,11 +529,22 @@ internal static class Setup {
                 catch(Exception ex) { MessageBox.Show(this,ex.Message,"无法打开目录"); }
             };
             Controls.Add(open);
-            var finish = new Button { Text = upgrading ? "一键升级" : "完成", FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(342,258,116,40),
+            var finish = new Button { Text = upgrading ? "一键升级" : "完成", FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(342,buttons,116,40),
                                       BackColor = clay, ForeColor = Color.White };
             finish.FlatAppearance.BorderSize = 0;
             finish.Click += delegate {
                 if(upgrading) { DialogResult=DialogResult.OK; return; }
+                if(client!=null && client.Enabled && client.Checked!=initiallyEnabled) {
+                    try {
+                        launch.SetEnabled(client.Checked);
+                        initiallyEnabled=client.Checked;
+                    } catch(Exception ex) {
+                        MessageBox.Show(this,"挂件安装文件已保留。可手动启动或使用 Windows 登录启动。\n"+ex.Message,
+                                        "未更改随客户端启动设置",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                        client.Checked=initiallyEnabled;
+                        return;
+                    }
+                }
                 if(installed && startup.Checked) {
                     try { AddStartup(Path.Combine(folder,Exe)); }
                     catch(Exception ex) {

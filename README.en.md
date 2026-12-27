@@ -4,7 +4,7 @@
 
 Track remaining context, token usage, and estimated costs alongside Codex on Windows.
 
-[Download v1.7.4 for Windows x64](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.4-win-x64.exe) · [Backup download](releases/v1.7.4.md#github-api) · [Try it and give feedback](#try-it-and-give-feedback) · [Interactive demo](https://linyaopeng16-beep.github.io/codex-usage-widget/) · [Install](#install) · [SHA256](https://linyaopeng16-beep.github.io/codex-usage-widget/SHA256-v1.7.4.txt)
+[Download v1.7.5 for Windows x64](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.5-win-x64.exe) · [Backup download](releases/v1.7.5.md#github-api) · [Try it and give feedback](#try-it-and-give-feedback) · [Interactive demo](https://linyaopeng16-beep.github.io/codex-usage-widget/) · [Install](#install) · [SHA256](https://linyaopeng16-beep.github.io/codex-usage-widget/SHA256-v1.7.5.txt)
 
 <table><tr><td align="center"><img alt="Sample conversation with 33% of the context window used" src="docs/img/session.png" width="236"></td><td align="center"><img alt="Sample local usage heatmap" src="docs/img/all.png" width="456"></td></tr></table>
 
@@ -26,10 +26,10 @@ GitHub issues are public. Leave out chat content, raw logs, API keys and credent
 
 You need Windows 10 or 11 (x64), .NET Framework 4.8 and the Codex desktop app. The installer bundles Python 3.14.11. You do not need a separate Python or Node.js installation.
 
-1. Download [Codex-Meter-v1.7.4-win-x64.exe](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.4-win-x64.exe). The installer is unsigned. Follow your device's security policy. Open PowerShell in the download folder and run the command below. Compare the result with the first 64 characters of the [published checksum](https://linyaopeng16-beep.github.io/codex-usage-widget/SHA256-v1.7.4.txt). A match verifies file consistency only. Stop if the values differ.
+1. Download [Codex-Meter-v1.7.5-win-x64.exe](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.5-win-x64.exe). The installer is unsigned. Follow your device's security policy. Open PowerShell in the download folder and run the command below. Compare the result with the first 64 characters of the [published checksum](https://linyaopeng16-beep.github.io/codex-usage-widget/SHA256-v1.7.5.txt). A match verifies file consistency only. Stop if the values differ.
 
    ```powershell
-   (Get-FileHash -Algorithm SHA256 .\Codex-Meter-v1.7.4-win-x64.exe).Hash.ToLowerInvariant()
+   (Get-FileHash -Algorithm SHA256 .\Codex-Meter-v1.7.5-win-x64.exe).Hash.ToLowerInvariant()
    ```
 
 2. Double-click the EXE as your usual Windows user. The widget starts automatically. To start it at sign-in, select **随 Windows 登录启动** before clicking **完成** (Finish).
@@ -37,22 +37,30 @@ You need Windows 10 or 11 (x64), .NET Framework 4.8 and the Codex desktop app. T
 
 The default Codex home is `%USERPROFILE%\.codex`. If you set `CODEX_HOME`, use that folder instead. The installer needs a local folder without directory links. It installs the widget and the `$token-usage` skill under `skills\token-usage` in that home. To reopen the widget, run `widget\CodexUsageWidget.exe` inside the installation folder. You can also request a local usage snapshot by typing `$token-usage` in a new Codex conversation.
 
+### Start with ChatGPT or Codex
+
+After installing or upgrading, including via **一键升级** (Upgrade), select **随 ChatGPT / Codex 启动** (Start with ChatGPT or Codex) and click **完成** (Finish). This option is off on a fresh install. Upgrades preserve existing settings. To change this later, reopen the matching installer for the same version, check or clear the option, then click **完成**. This leaves the installed files intact. It works independently of Windows sign-in startup. Only one widget runs per Windows session.
+
+Windows Task Scheduler starts the widget for the current user when the Windows desktop package reports a launch event for `OpenAI.Codex_2p2nqsd0c76g0!App`. No extra background process is needed. Switching chats, restoring a tray window or opening a browser tab may not trigger the task. If the app does not emit a matching event or Windows blocks task creation, use sign-in startup or launch the widget manually.
+
+To turn this off, find `Codex Meter - Start with Codex` in Task Scheduler. Confirm that the action points to this installation's `widget\CodexUsageWidget.exe` before disabling it. Leave unrelated tasks with the same name untouched.
+
 ## Read the numbers
 
 - **上下文压缩记录** (context compactions) appears when Codex records compaction events for the identified conversation. Use the arrows or mouse wheel to compare readings before and after each event. Compaction can free context space while the cumulative token count keeps growing.
 - Click **用量与热力图** (Usage and heatmap) at the bottom. In **本机统计** (Local), choose **会话** (Conversations) to sort by time, tokens or estimated cost. The periods are **全部** (All), **30 天** and **7 天**. Select **含后台任务** to include background work. Click **返回明细** to return to the pinned conversation.
-- **费用（估算）** is an API-equivalent estimate in CNY. Version 1.7.4 uses a [local price snapshot](package/token-usage/scripts/rates.json) dated 2026-12-25 and a fixed rate of CNY 6.7004 per USD. Missing cache-write prices default to 1.25 times the input price. **未计价** means no price is available, and a trailing `+` means the estimate covers only the priced portion. Use your bill for actual charges and the account view for any reported quota.
+- **费用（估算）** is an API-equivalent estimate in CNY. Version 1.7.5 uses a [local price snapshot](package/token-usage/scripts/rates.json) dated 2026-12-25 and a fixed rate of CNY 6.7004 per USD. Missing cache-write prices default to 1.25 times the input price. **未计价** means no price is available, and a trailing `+` means the estimate covers only the priced portion. Use your bill for actual charges and the account view for any reported quota.
 
 ## Data and network access
 
 - **Local usage works offline.** The widget reads local Codex navigation logs, the thread index and usage records, including Zstandard archives. It needs no API key. Missing records and changes to the log format can leave gaps. By default it caches aggregate figures, dates and model names in `%LOCALAPPDATA%\CodexUsageWidget\history-v1.json`. Conversation titles and IDs stay out of that cache.
 - **Account usage is optional.** Selecting **账号统计** (Account) uses your signed-in Codex CLI to query usage online via `account/usage/read` and, when available, quotas via `account/rateLimits/read`. The widget keeps account results in memory only. Account data can lag or use different day boundaries. Keep local and account totals separate.
 - **Account cost estimates** multiply account tokens by the average cost per priced token on this computer for the selected period. Hover over a day to see its estimate. Both the account total and daily estimates round to the nearest whole yuan. Local conversation costs keep their existing precision. **All** uses the lifetime total when available, otherwise only reported days in the 26-week grid. The 7-day and 30-day views also count only reported days. For positive usage, **未计价** indicates that no reliable local rate is available. Reported zero usage shows ¥0. Model and cache usage can differ across devices. Check your bill for actual charges.
-- **Update checks use the network independently of the account view.** With Codex in front, the widget checks about 10 seconds after startup and then every six hours. Version 1.7.4 requests version manifests from GitHub Pages and GitHub Raw, choosing the newest valid version and preferring Pages on a tie. It sends no conversations, paths, usage totals or device IDs with these requests. It only downloads an installer when you choose to upgrade.
+- **Update checks use the network independently of the account view.** With Codex in front, the widget checks about 10 seconds after startup and then every six hours. Version 1.7.5 requests version manifests from GitHub Pages and GitHub Raw, choosing the newest valid version and preferring Pages on a tie. It sends no conversations, paths, usage totals or device IDs with these requests. It only downloads an installer when you choose to upgrade.
 
-For the installer, v1.7.4 tries the selected feed's host first, then the other host on a network or HTTP error. If both requests fail that way, it automatically tries the same repository's GitHub API. All three requests target the same version. A size or SHA256 mismatch stops installation. The API is only a download fallback. If neither manifest is valid, the update check stops.
+For the installer, v1.7.5 tries the selected feed's host first, then the other host on a network or HTTP error. If both requests fail that way, it automatically tries the same repository's GitHub API. All three requests target the same version. A size or SHA256 mismatch stops installation. The API is only a download fallback. If neither manifest is valid, the update check stops.
 
-**Your installed version downloads the update.** The [v1.7.3 installer](releases/v1.7.3.md) includes automatic GitHub API fallback. If the upgrade fails, [download and verify v1.7.4 manually via the GitHub API](releases/v1.7.4.md#github-api), then open the verified installer.
+**Your installed version downloads the update.** The [v1.7.3 installer](releases/v1.7.3.md) includes automatic GitHub API fallback. If the upgrade fails, [download and verify v1.7.5 manually via the GitHub API](releases/v1.7.5.md#github-api), then open the verified installer.
 
 ## Upgrade or roll back
 
@@ -66,11 +74,11 @@ The installer checks the new version offline before stopping the old one. It bac
 2. Click **退出挂件** (Quit). Move the current `skills\token-usage` folder somewhere safe outside `skills`. Keep it separate from the backup.
 3. Copy the entire old backup folder into `skills` and rename the copy to `token-usage`. Keep the original backup intact. Run `skills\token-usage\widget\CodexUsageWidget.exe` and check the badge in Codex.
 
-To uninstall, quit the widget, open `shell:startup` in File Explorer and remove only its `CodexUsageWidget.lnk` shortcut if present. Move the installation folder out of `skills`. The aggregate cache can be removed separately.
+To uninstall, quit the widget. If you enabled startup with the desktop app, remove only the verified widget task described above. Open `shell:startup` in File Explorer and remove only its `CodexUsageWidget.lnk` shortcut if present. Move the installation folder out of `skills`. The aggregate cache can be removed separately.
 
 ## Further reading
 
-[Installation guide in Chinese](package/INSTALL.md) · [Release notes](releases/v1.7.4.md) · [Build instructions in Chinese](README.md#从源代码构建)
+[Installation guide in Chinese](package/INSTALL.md) · [Release notes](releases/v1.7.5.md) · [Build instructions in Chinese](README.md#从源代码构建)
 
 The usage tracking approach was inspired by [tytso/codex-token-usage](https://github.com/tytso/codex-token-usage). The Windows widget uses its own local reader. The bundled Python runtime includes its own terms and third-party notices in `runtime\LICENSE.txt`.
 
