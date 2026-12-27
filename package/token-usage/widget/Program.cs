@@ -170,7 +170,7 @@ internal sealed class MeterContext : ApplicationContext {
     private IntPtr host;
     private bool shown, busy, details;
     readonly UpdateAgent updates=new UpdateAgent();
-    private long next, lastScan=-60000;
+    private long next, nextRoute, lastScan=-60000;
     private int lastRevision;
     private string requestedList;
     public MeterContext(){
@@ -213,8 +213,13 @@ internal sealed class MeterContext : ApplicationContext {
             if(!anchor.IsAccount)renderedAccount=null;
             bool opening=anchor.SessionVisible&&!details;
             details=anchor.SessionVisible;
-            if(!shown||opening||now>=next||(data.state=="switching"&&!reader.Busy)){
-                reader.Request(pid.ToString());next=now+(details?500:1500);
+            if(!shown||opening)next=0;
+            // Check navigation between usage reads without repeatedly scanning the database.
+            bool refresh=now>=next||data.state=="switching";
+            if(!reader.Busy&&(refresh||now>=nextRoute)){
+                reader.Request((refresh?"":"?")+pid.ToString());
+                nextRoute=now+250;
+                if(refresh)next=now+(details||!data.ok?500:1500);
             }
             // Give the local route check one frame before showing old data.
             if(opening&&reader.Busy){timer.Interval=16;return;}

@@ -184,10 +184,24 @@ internal static class TestMeter {
         var data=new AccountUsage{ok=true,stamp="12:00",today="2026-01-02",lifetime=6000000000L,weeklyRemaining=0,
             daily=new System.Collections.Generic.Dictionary<string,long>{{"2026-01-02",0},{"2025-12-31",5000000000L}}};
         var local=new History{ok=true,today=data.today,daily=new System.Collections.Generic.Dictionary<string,long>{{data.today,400}}};
+        local.periods=new System.Collections.Generic.Dictionary<string,Summary>{
+            {"all",new Summary{tokens=4000000,pricedTokens=3000000,cost=3,unpriced=1}},
+            {"30",new Summary{tokens=500000,cost=1}},
+            {"7",new Summary{tokens=2000000,pricedTokens=0,unpriced=2}}
+        };
+        Check(Design.AccountMoney(1000000,Design.AccountRate(local,data.today,"all"))=="¥7","exclude unknown rates and round up");
+        Check(Design.AccountMoney(1000000,Design.AccountRate(local,data.today,"30"))=="¥13","period price and round down");
+        Check(Design.AccountMoney(1000000000,0.000001)=="¥6,700","whole yuan with grouping");
+        Check(Design.AccountMoney(1250,1)=="¥8,376","round half yuan away from zero");
+        Check(Design.AccountMoney(200,Design.AccountRate(local,data.today,"7"))=="未计价","no usable price");
+        Check(Design.AccountMoney(0,null)=="¥0","reported zero is distinct from missing data");
+        Check(Design.AccountRate(null,data.today,"all")==null,"never infer a rate from account totals");
         Check(Design.LocalComparison(local,data)==400&&data.daily[data.today]==0,"compare without padding account");
         local.today="2026-01-01";
+        Check(Design.AccountRate(local,data.today,"all")==null,"skip stale samples");
         Check(Design.LocalComparison(local,data)==null,"never compare different dates");
         local.today=data.today;local.errors=1;
+        Check(Design.AccountRate(local,data.today,"30")==null,"skip failed local reads");
         Check(Design.LocalComparison(local,data)==null,"skip incomplete local totals");
         local.errors=0;local.daily[data.today]=0;
         Check(Design.LocalComparison(local,data)==null,"no warning when aligned");
@@ -208,6 +222,12 @@ internal static class TestMeter {
             var grid=Design.Grid(a,null,today,out labels,data.daily);
             Check(grid.Length==(filter==Anchor.All?182:filter==Anchor.Week?7:30),"one cell per day");
             Check(grid.Count(v=>v==0)==1&&grid.Count(v=>v==-2)>0&&grid.Max()==5000000000L,"absent, zero, 64-bit");
+            var known=grid.Where(n=>n>=0).ToArray();
+            Check(Design.AccountTotal(filter==Anchor.All,data.lifetime,known)==
+                (filter==Anchor.All?6000000000m:5000000000m),"account totals exclude gaps and never add local use");
+            Check(Design.AccountTotal(true,null,known)==5000000000m,"recorded dates without lifetime");
+            a.Hot=Anchor.Cell+Array.IndexOf(grid,5000000000L);
+            using(var image=Design.Render(a,new Reading(),local,false,false,data))Check(image.Width>=a.Panel.Width,"estimated daily cost");
             for(int i=0;i<grid.Length;i++)Check(a.Hit(Hit(a,i+Anchor.Cell))==i+Anchor.Cell,"account day target");
             a.Hot=Anchor.Cell+Array.IndexOf(grid,-2);
             using(var image=Design.Render(a,new Reading(),null,false,false,data))Check(image.Height>=a.Panel.Height,"account draw");
@@ -215,6 +235,7 @@ internal static class TestMeter {
         using(var image=Design.Render(a,new Reading(),null,true)){}
         using(var image=Design.Render(a,new Reading(),null,false,false,new AccountUsage{error="auth"})){}
         data.daily.Clear();
+        Check(Design.AccountTotal(false,data.lifetime,new long[0])==null,"missing period is not zero");
         Check(Design.LocalComparison(local,data)==null,"missing official date is not zero");
         using(var image=Design.Render(a,new Reading(),null,false,false,data)){}
         Check(!a.ListTab&&!a.ModelTab,"summary without daily detail stays on account");

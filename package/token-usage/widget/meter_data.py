@@ -252,20 +252,21 @@ class Meter:
         no = {"ok": False}
         if tid and not UUID.fullmatch(tid):
             return no
-        # session_index includes archived threads. The live state DB also distinguishes
-        # foreground user chats from the much more numerous review and agent jobs.
-        sql = """SELECT id, rollout_path, (name=? OR title=?) FROM threads
-                 WHERE thread_source='user'
-                   AND (originator IS NULL OR originator='Codex Desktop')
-                   AND coalesce(model, '')!='codex-auto-review'"""
-        params = (title, title)
+        # Desktop can open a conversation created from another chat. Only
+        # select it by its exact route, never as a title/recent fallback.
         if tid:
-            sql += " AND id=?"
-            params += (tid,)
+            sql = """SELECT id, rollout_path, 0 FROM threads
+                     WHERE id=? AND thread_source IN ('user', 'agent_created_thread')"""
+            params = (tid,)
         else:
-            # Only an exact local route may select an archived conversation.
-            sql += " AND archived=0"
-        rows = tu._state_db_query(self.home, sql+" ORDER BY updated_at_ms DESC", params)
+            sql = """SELECT id, rollout_path, (name=? OR title=?) FROM threads
+                     WHERE thread_source='user' AND archived=0"""
+            params = (title, title)
+        sql += """ AND (originator IS NULL OR originator='Codex Desktop')
+                   AND coalesce(model, '')!='codex-auto-review'"""
+        if not tid:
+            sql += " ORDER BY updated_at_ms DESC"
+        rows = tu._state_db_query(self.home, sql, params)
         matched = [row for row in rows if title and row[2]]
         source = "id" if tid else "title" if len(matched) == 1 else "recent"
         if source == "title":

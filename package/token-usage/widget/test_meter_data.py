@@ -140,8 +140,9 @@ class MeterTests(unittest.TestCase):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)
         db.execute("CREATE TABLE threads(id,rollout_path,name,title,thread_source,originator,model,archived,updated_at_ms)")
-        ids = [f"00000000-0000-0000-0000-{n:012d}" for n in range(5)]
-        for i, source in enumerate(["user", "user", "subagent", "guardian_review", "user"]):
+        sources = ["user", "user", "subagent", "guardian_review", "user", "agent_created_thread"]
+        ids = [f"00000000-0000-0000-0000-{n:012d}" for n in range(len(sources))]
+        for i, source in enumerate(sources):
             file = str(home / "sessions" / ("rollout-x-"+ids[i]+".jsonl"))
             db.execute("INSERT INTO threads VALUES (?,?,?,?,?,?,?,?,?)",
                        (ids[i], file, str(i), "same", source, "Codex Desktop", "gpt-6.3-astra", i == 4, i))
@@ -149,13 +150,18 @@ class MeterTests(unittest.TestCase):
             for request, index, source in [({}, 1, "recent"), ({"title":"same"}, 1, "recent"),
                                            ({"title":"0"}, 0, "title"), ({"thread":ids[0]}, 0, "id"),
                                            ({"title":"no match"}, 1, "recent"),
-                                           ({"title":"4"}, 1, "recent"), ({"thread":ids[4]}, 4, "id")]:
+                                           ({"title":"4"}, 1, "recent"), ({"thread":ids[4]}, 4, "id"),
+                                           ({"title":"5"}, 1, "recent"), ({"thread":ids[5]}, 5, "id")]:
                 result = meter.query(request)
                 self.assertEqual((result["thread"], result["source"]), (ids[index], source))
                 self.assertNotIn("title", result)
                 self.assertNotIn("path", result)
             for tid in ["../bad", ids[2], ids[3]]:
                 self.assertEqual(meter.query({"thread":tid}), {"ok": False})
+            db.execute("UPDATE threads SET model='codex-auto-review' WHERE id=?", (ids[5],))
+            self.assertFalse(meter.query({"thread": ids[5]})["ok"])
+            db.execute("UPDATE threads SET model=NULL, originator='other' WHERE id=?", (ids[5],))
+            self.assertFalse(meter.query({"thread": ids[5]})["ok"])
 
 
 class RolloutPathTests(unittest.TestCase):
@@ -250,6 +256,24 @@ class RolloutPathTests(unittest.TestCase):
         self.assertEqual(server.read(meter, SimpleNamespace(current=lambda pid: next(routes)), 1, state), switching)
         missing = SimpleNamespace(query=lambda req: {"ok":False, "state":"empty"})
         self.assertEqual(server.read(missing, active, 1), {"ok":False, "source":"id", "state":"empty"})
+
+    def test_route_probe_reuses_only_the_same_visible_reading(self):
+        state = {}
+        active = SimpleNamespace(current=lambda pid: self.tid)
+        other = SimpleNamespace(current=lambda pid: self.other)
+        self.write(self.path)
+        with patch.object(md.tu, "_state_db_query", return_value=[(self.tid, str(self.path), False)]) as select:
+            first = server.read(self.meter, active, 1, state)
+            self.assertTrue(first["ok"])
+            self.assertNotIn("thread", first)
+            self.assertEqual(server.read(self.meter, active, 1, state, probe=True), first)
+            self.assertEqual(server.read(self.meter, other, 1, state, probe=True),
+                             {"ok": False, "state": "switching"})
+            self.assertEqual(select.call_count, 1)
+            select.return_value = []
+            self.assertEqual(server.read(self.meter, other, 1, state)["state"], "missing")
+            self.assertEqual(server.read(self.meter, other, 2, state, probe=True)["state"], "switching")
+            self.assertEqual(select.call_count, 2)
 
     def test_compressed_rollout_moved_to_another_date(self):
         moved = self.home / "sessions/2026/12/26" / f"rollout-2026-12-26T09-00-00-{self.tid}.jsonl.zst"

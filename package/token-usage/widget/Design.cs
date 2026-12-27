@@ -54,6 +54,7 @@ internal sealed class ModelInfo {
 }
 internal sealed class Summary {
     public long tokens {get;set;}
+    public long? pricedTokens {get;set;}
     public int sessions {get;set;}
     public long messages {get;set;}
     public int days {get;set;}

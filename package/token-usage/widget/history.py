@@ -202,6 +202,7 @@ def aggregate(files, today, groups=None):
     dates = [(today - timedelta(days=n)).isoformat() for n in range(181, -1, -1)]
     daily = dict.fromkeys(dates, 0)
     hours = {date: [0] * 24 for date in dates[-30:]}
+    priced_tokens = Counter()
     seen, rows, messages = set(), [], Counter()
     errors = 0
     for _, records, counts, bad in files:
@@ -213,6 +214,8 @@ def aggregate(files, today, groups=None):
             seen.add(key)
             rows.append(record)
             day, hour, _, metrics = record
+            if metrics["cost_usd"] is not None:
+                priced_tokens[day] += metrics["total_tokens"]
             if day in daily:
                 daily[day] += metrics["total_tokens"]
             if day in hours:
@@ -224,6 +227,8 @@ def aggregate(files, today, groups=None):
         counts = sum(n for day, n in messages.items() if day >= start)
         report = dash.summary((r for r in rows if r[0] >= start), counts)
         result = {name: report[name] for name in TOTAL_FIELDS}
+        # Match the cost numerator, including priced models outside the top 30.
+        result["pricedTokens"] = sum(n for day, n in priced_tokens.items() if day >= start)
         result["models"] = [{name: m[name] for name in MODEL_FIELDS} for m in report["models"][:30]]
         periods[key] = result
         if groups is not None:

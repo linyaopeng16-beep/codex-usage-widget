@@ -8,12 +8,15 @@ from meter_route import RouteReader
 from meter_data import Meter
 
 
-def read(meter, routes, pid, previous=None):
+def read(meter, routes, pid, previous=None, *, probe=False):
     route = routes.current(pid)
     if previous is not None:
         # Discard the old amounts before scanning a newly selected large file.
         key = (pid, route)
         changed = previous.get("key", key) != key
+        if probe and not changed and "result" in previous:
+            return previous["result"]
+        previous.pop("result", None)
         previous["key"] = key
         if changed:
             return {"ok": False, "state": "switching"}
@@ -25,8 +28,10 @@ def read(meter, routes, pid, previous=None):
     if routes.current(pid) != route:
         return {"ok": False, "state": "switching"}
     if not result.get("ok") and route:
-        return {"ok": False, "source": "id", "state": result.get("state", "missing")}
+        result = {"ok": False, "source": "id", "state": result.get("state", "missing")}
     result.pop("thread", None)
+    if previous is not None:
+        previous["result"] = result
     return result
 
 
@@ -36,11 +41,14 @@ if __name__ == "__main__":
     previous = {}
     for line in sys.stdin:
         try:
-            pid = int(line)
+            # A '?' prefix asks only whether the visible conversation changed.
+            pid = int(line.removeprefix("?"))
             if pid <= 0:
                 break
-            reply = json.dumps(read(meter, routes, pid, previous), allow_nan=False, separators=(",",":"))
+            result = read(meter, routes, pid, previous, probe=line.startswith("?"))
+            reply = json.dumps(result, allow_nan=False, separators=(",",":"))
         except Exception:
+            previous.clear()
             reply = '{"ok":false,"state":"error"}'
         try:
             print(reply, flush=True)

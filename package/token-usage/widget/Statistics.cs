@@ -95,6 +95,28 @@ internal static partial class Design {
            device<=reported)return null;
         return device;
     }
+    // Account totals have no model or cache breakdown. Use the price of known
+    // local tokens from this period, never the sum of the two usage counters.
+    internal static double? AccountRate(History local,string today,string period) {
+        Summary p;
+        if(local==null||!local.ok||local.errors!=0||local.today!=today||local.periods==null||
+           !local.periods.TryGetValue(period,out p)||p==null||!p.cost.HasValue)return null;
+        long priced=p.pricedTokens??(p.unpriced==0?p.tokens:0);
+        if(priced<=0||priced>p.tokens||p.cost.Value<0||Double.IsNaN(p.cost.Value)||Double.IsInfinity(p.cost.Value))return null;
+        return p.cost.Value/priced;
+    }
+    internal static string AccountMoney(decimal tokens,double? rate) {
+        if(tokens==0)return "¥0";
+        if(!rate.HasValue)return "未计价";
+        // Round the final account estimate only. Keep per-token rates at full precision.
+        decimal yuan=(decimal)((double)tokens*rate.Value)*YuanPerDollar;
+        return "¥"+Decimal.Round(yuan,0,MidpointRounding.AwayFromZero).ToString("N0",Inv);
+    }
+    internal static decimal? AccountTotal(bool all,long? lifetime,long[] known) {
+        if(all&&lifetime.HasValue)return lifetime.Value;
+        if(known.Length==0)return null;
+        return known.Sum(n=>(decimal)n);
+    }
     static void AccountPanel(Graphics g,Anchor a,AccountUsage data,bool loading,History local) {
         long? compare=LocalComparison(local,data);
         if(compare.HasValue)T(g,"官方数据非实时  ·  本机当日 "+Count(compare.Value)+" Token",13,20,322,12.2f,C(0xFFCC90));
@@ -117,13 +139,15 @@ internal static partial class Design {
         var values=Grid(a,null,today,out labels,data.daily);
         var known=values.Where(n=>n>=0).ToArray();
         bool all=a.Period=="all";
+        double? rate=AccountRate(local,data.today,a.Period);
+        decimal? total=AccountTotal(all,data.lifetime,known);
         long amount;
         var cards=new List<KeyValuePair<string,string>>();
         Action<string,string> add=(label,value)=>cards.Add(new KeyValuePair<string,string>(label,value));
         if(all&&data.lifetime.HasValue)add("累计 Token",Count(data.lifetime.Value));
         if(!all&&known.Length>0){
             string label=known.Length==values.Length?"近 "+a.Period+" 天 Token":"Token（有记录 "+known.Length+"/"+a.Period+" 天）";
-            add(label,known.Sum(n=>(decimal)n).ToString("N0",Inv));
+            add(label,total.Value.ToString("N0",Inv));
         }
         if(data.daily.TryGetValue(data.today,out amount))add("官方 "+today.ToString("M/d",Inv)+" Token",Count(amount));
         if(all&&data.peak.HasValue)add("单日峰值",Count(data.peak.Value));
@@ -133,19 +157,29 @@ internal static partial class Design {
         if(data.streak.HasValue)add("当前连续天数",Count(data.streak.Value));
         if(data.longest.HasValue&&cards.Count<6)add("最长连续天数",Count(data.longest.Value));
         int top=cards.Count<=3?cards.Count:(cards.Count+1)/2;
-        int extra=cards.Count<=3?50:0;
+        int step=total.HasValue?42:50;
+        int extra=cards.Count<=3?step:0;
         for(int i=0;i<cards.Count;i++){
             int cols=i<top?top:cards.Count-top;
-            int w=459/cols,x=12+(i%top)*w,y=i<top?44:94;
-            Round(g,x,y,w-3,46+extra,5,Tile);
-            T(g,cards[i].Key,x+8,y+13+extra/2,w-19,12.5f,Dim,0,Body);
-            T(g,cards[i].Value,x+8,y+33+extra/2,w-19,15,Ink,0,Strong);
+            int w=459/cols,x=12+(i%top)*w,y=(total.HasValue?38:44)+(i<top?0:step);
+            Round(g,x,y,w-3,step-4+extra,5,Tile);
+            T(g,cards[i].Key,x+8,y+(total.HasValue?10:13)+extra/2,w-19,12.5f,Dim,0,Body);
+            T(g,cards[i].Value,x+8,y+(total.HasValue?28:33)+extra/2,w-19,15,Ink,0,Strong);
+        }
+        if(total.HasValue){
+            string scope=all?(data.lifetime.HasValue?"累计":"近 26 周有记录日"):
+                (known.Length==values.Length?"近 "+a.Period+" 天":"有记录日");
+            string cost=AccountMoney(total.Value,rate);
+            bool priced=rate.HasValue||total.Value==0;
+            T(g,scope+"费用（人民币估算）",13,135,171,12.3f,Dim);
+            T(g,"按本机均价 · 非账单",185,135,125,11.8f,Quiet,1);
+            T(g,cost,313,135,154,14,priced?Ink:Quiet,2,priced?Strong:Body);
         }
         if(known.Length==0){
             T(g,all?"官方暂未提供近期每日明细":"此时段暂无官方每日记录",12,196,456,14,Dim,1);
             return;
         }
-        Heat(g,a,values,labels);
+        Heat(g,a,values,labels,rate);
     }
     internal static long[] Grid(Anchor a,History h,DateTime today,out string[] labels,Dictionary<string,long> account=null) {
         long[] values=new long[a.Rows*a.Columns];labels=new string[values.Length];
@@ -177,7 +211,7 @@ internal static partial class Design {
         long[] values=Grid(a,h,today,out labels);
         Heat(g,a,values,labels);
     }
-    static void Heat(Graphics g,Anchor a,long[] values,string[] labels) {
+    static void Heat(Graphics g,Anchor a,long[] values,string[] labels,double? accountRate=null) {
         long highest=values.Max();
         int selected=a.Hot-Anchor.Cell;
         bool hover=selected>=0&&selected<values.Length&&values[selected]!=-1;
@@ -198,6 +232,7 @@ internal static partial class Design {
         if(!hover)selected=Array.IndexOf(values,highest);
         string span=a.Period=="all"?"近 26 周":a.Period=="7"?"近 7 天":"近 30 天";
         string left=hover?labels[selected]:highest>0?span+"峰值  ·  "+labels[selected]:span+"暂无用量";
+        if(a.IsAccount&&hover&&values[selected]>=0)left+="  ·  当日估算 "+AccountMoney(values[selected],accountRate);
         T(g,left,12,288,261,12.4f,hover?Ink:Dim);
         if(values[selected]==-2)T(g,"暂无官方记录",276,288,192,12.4f,Dim,2);
         else T(g,Count(values[selected])+" Token",276,288,192,13.3f,hover?Blue:Dim,2,Latin);

@@ -47,6 +47,7 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual((len(report["daily"]),len(report["hours"])), (182,30))
         self.assertEqual(report["hours"]["2026-10-09"][16], 50)
         self.assertEqual([r["tokens"] for r in report["periods"].values()], [140,110,70])
+        self.assertEqual([r["pricedTokens"] for r in report["periods"].values()], [110,110,70])
         self.assertEqual(sum(report["daily"].values()), 110)
         p = report["periods"]["all"]
         self.assertEqual((p["sessions"],p["messages"],p["calls"],p["unpriced"]), (2,2,4,1))
@@ -80,6 +81,7 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual([m["tokens"] for m in report["models"]], list(range(41,11,-1)))
         self.assertEqual(report["tokens"], sum(range(10,42)))
         self.assertIsNone(report["cost"])
+        self.assertEqual(report["pricedTokens"], 0)
 
     def metadata(self, rows):
         db = sqlite3.connect(self.home / "state_5.sqlite")
