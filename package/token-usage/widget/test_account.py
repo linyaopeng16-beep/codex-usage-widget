@@ -43,13 +43,36 @@ class AccountTests(unittest.TestCase):
             self.assertEqual(a.snapshot(usage, {}, NOW), dict(ok=False, error="unavailable"))
 
     def test_window_duration_not_primary_order(self):
-        quota = dict(primary=dict(usedPercent=100, windowDurationMins=10080),
-                     secondary=dict(usedPercent=31.5, windowDurationMins=300))
+        now = int(NOW.timestamp())
+        quota = dict(primary=dict(usedPercent=100, windowDurationMins=10080, resetsAt=now + 604800),
+                     secondary=dict(usedPercent=31.5, windowDurationMins=300, resetsAt=now + 18000))
         usage = dict(summary=dict(lifetimeTokens=0))
         for data in [dict(rateLimits=quota), dict(rateLimitsByLimitId=dict(codex=quota))]:
             report = a.snapshot(usage, data, NOW)
             self.assertEqual((report["weeklyRemaining"], report["fiveHourRemaining"]), (0, 68.5))
-        self.assertNotIn("weeklyRemaining", a.snapshot(usage, dict(rateLimits=dict(limitId="other", **quota)), NOW))
+            self.assertEqual((report["weeklyResetsAt"], report["fiveHourResetsAt"]), (now + 604800, now + 18000))
+        self.assertEqual(a.snapshot(usage, dict(rateLimits=dict(limitId="other", **quota)), NOW),
+                         a.snapshot(usage, {}, NOW))
+
+    def test_unusable_reset_does_not_hide_quota(self):
+        usage = dict(summary=dict(lifetimeTokens=1))
+        now = int(NOW.timestamp())
+        for reset in (None, True, "private", now, now - 1, now * 1000, now + 86400, 2**63):
+            window = dict(usedPercent=25, windowDurationMins=300, resetsAt=reset)
+            report = a.snapshot(usage, dict(rateLimits=dict(primary=window)), NOW)
+            self.assertEqual(report["fiveHourRemaining"], 75)
+            self.assertNotIn("fiveHourResetsAt", report)
+
+    def test_reset_stays_with_its_window(self):
+        usage = dict(summary=dict(lifetimeTokens=1))
+        first = dict(usedPercent=20, windowDurationMins=300, resetsAt=int(NOW.timestamp()) + 600)
+        second = dict(usedPercent=55, windowDurationMins=300)
+        report = a.snapshot(usage, dict(rateLimits=dict(primary=first, secondary=second)), NOW)
+        self.assertEqual(report["fiveHourRemaining"], 45)
+        self.assertNotIn("fiveHourResetsAt", report)
+        for window in (dict(first, usedPercent=True), dict(first, windowDurationMins=60)):
+            self.assertEqual(a.snapshot(usage, dict(rateLimits=dict(primary=window)), NOW),
+                             a.snapshot(usage, {}, NOW))
 
     def child(self, *messages):
         self.enterContext(patch.object(a, "executable", return_value=Path("codex.exe")))

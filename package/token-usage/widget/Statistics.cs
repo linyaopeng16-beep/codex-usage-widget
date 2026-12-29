@@ -117,6 +117,10 @@ internal static partial class Design {
         if(known.Length==0)return null;
         return known.Sum(n=>(decimal)n);
     }
+    internal static string ResetTime(long? seconds,DateTimeOffset now) {
+        if(!seconds.HasValue||seconds<=now.ToUnixTimeSeconds()||seconds>now.ToUnixTimeSeconds()+7*86400+60)return null;
+        return DateTimeOffset.FromUnixTimeSeconds(seconds.Value).LocalDateTime.ToString("M/d HH:mm",Inv);
+    }
     static void AccountPanel(Graphics g,Anchor a,AccountUsage data,bool loading,History local) {
         long? compare=LocalComparison(local,data);
         if(compare.HasValue)T(g,"官方数据非实时  ·  本机当日 "+Count(compare.Value)+" Token",13,20,322,12.2f,C(0xFFCC90));
@@ -152,8 +156,16 @@ internal static partial class Design {
         if(data.daily.TryGetValue(data.today,out amount))add("官方 "+today.ToString("M/d",Inv)+" Token",Count(amount));
         if(all&&data.peak.HasValue)add("单日峰值",Count(data.peak.Value));
         else if(known.Length>0)add(all?"近 26 周单日峰值":"区间单日峰值",Count(known.Max()));
-        if(data.weeklyRemaining.HasValue)add("周额度剩余",F(data.weeklyRemaining.Value,"0.##")+"%");
-        if(data.fiveHourRemaining.HasValue)add("5 小时额度剩余",F(data.fiveHourRemaining.Value,"0.##")+"%");
+        var resets=new Dictionary<int,string>();
+        var now=DateTimeOffset.Now;
+        Action<string,double?,long?> quota=(label,remaining,at)=>{
+            if(!remaining.HasValue)return;
+            string time=ResetTime(at,now);
+            if(time!=null)resets[cards.Count]=time;
+            add(label,F(remaining.Value,"0.##")+"%");
+        };
+        quota("周额度剩余",data.weeklyRemaining,data.weeklyResetsAt);
+        quota("5 小时额度剩余",data.fiveHourRemaining,data.fiveHourResetsAt);
         if(data.streak.HasValue)add("当前连续天数",Count(data.streak.Value));
         if(data.longest.HasValue&&cards.Count<6)add("最长连续天数",Count(data.longest.Value));
         int top=cards.Count<=3?cards.Count:(cards.Count+1)/2;
@@ -163,8 +175,15 @@ internal static partial class Design {
             int cols=i<top?top:cards.Count-top;
             int w=459/cols,x=12+(i%top)*w,y=(total.HasValue?38:44)+(i<top?0:step);
             Round(g,x,y,w-3,step-4+extra,5,Tile);
-            T(g,cards[i].Key,x+8,y+(total.HasValue?10:13)+extra/2,w-19,12.5f,Dim,0,Body);
-            T(g,cards[i].Value,x+8,y+(total.HasValue?28:33)+extra/2,w-19,15,Ink,0,Strong);
+            int titleY=y+(total.HasValue?10:13)+extra/2, valueY=y+(total.HasValue?28:33)+extra/2;
+            string reset;
+            bool timed=resets.TryGetValue(i,out reset);
+            T(g,cards[i].Key,x+8,titleY,w-19-(timed?36:0),12.5f,Dim,0,Body);
+            T(g,cards[i].Value,x+8,valueY,w-19-(timed?78:0),15,Ink,0,Strong);
+            if(timed){
+                T(g,"重置",x+w-43,titleY,32,12.2f,Dim,2,Body);
+                T(g,reset,x+w-85,valueY,74,12.5f,Blue,2,Latin);
+            }
         }
         if(total.HasValue){
             string scope=all?(data.lifetime.HasValue?"累计":"近 26 周有记录日"):

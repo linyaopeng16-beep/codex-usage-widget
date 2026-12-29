@@ -29,7 +29,7 @@ def _count(value, maximum=2**63-1):
 
 
 def snapshot(usage, limits, now):
-    """Allowlist counters only. A missing date or quota is not a zero."""
+    """Allowlist counters and quota reset times. Missing data is not a zero."""
     result = dict(ok=True, today=now.date().isoformat(), stamp=now.strftime("%H:%M"), daily={})
     summary = usage.get("summary")
     if isinstance(summary, dict):
@@ -61,10 +61,17 @@ def snapshot(usage, limits, now):
         for window in (quota.get("primary"), quota.get("secondary")):
             if not isinstance(window, dict):
                 continue
-            field = {10080: "weeklyRemaining", 300: "fiveHourRemaining"}.get(_count(window.get("windowDurationMins")))
+            minutes = _count(window.get("windowDurationMins"))
+            window_id = {10080: "weekly", 300: "fiveHour"}.get(minutes)
             used = window.get("usedPercent")
-            if field and type(used) in (int, float) and 0 <= used <= 100:
-                result[field] = 100 - used
+            if window_id and type(used) in (int, float) and 0 <= used <= 100:
+                result[window_id + "Remaining"] = 100 - used
+                key = window_id + "ResetsAt"
+                result.pop(key, None)  # Never pair one window's time with another's percentage.
+                reset = _count(window.get("resetsAt"))
+                # The app server reports Unix seconds. Allow a minute of clock skew.
+                if reset and now.timestamp() < reset <= now.timestamp() + minutes * 60 + 60:
+                    result[key] = reset
     return result
 
 

@@ -128,6 +128,30 @@ internal static class TestMeter {
         Check(a.SessionVisible&&a.HasOffer,"updates survive history");
         Click(a,Anchor.Quit);Check(a.Quitting,"exit from pinned details");
     }
+    static void CheckRemaining(){
+        var d=new Reading{ok=true,capacity=200,used=65,tokens=20000};
+        Check(d.Remaining==135&&Design.Percent(d.Fraction)=="33%"&&Design.Percent(d.Fraction,true)=="67%",
+            "use latest context, not cumulative tokens, and round only once");
+        d.used=199;
+        Check(d.Remaining==1&&Design.Percent(d.Fraction,true)=="<1%"&&Design.Percent(d.Fraction)==">99%","almost full");
+        d.used=0;
+        Check(d.Remaining==200&&Design.Percent(d.Fraction,true)=="100%","empty context");
+        d.used=201;
+        Check(d.Remaining==0&&Design.Percent(d.Fraction,true)=="0%","never report negative space");
+        foreach(double? value in new double?[]{null,-1,Double.NaN,Double.PositiveInfinity}){
+            d.used=value;
+            Check(!d.Remaining.HasValue,"ignore invalid context");
+        }
+        d.used=1;d.capacity=0;
+        Check(!d.Remaining.HasValue,"unknown window");
+        d.capacity=100;d.ok=false;
+        Check(!d.Remaining.HasValue,"clear remaining space while switching conversations");
+        var reset=new DateTimeOffset(new DateTime(2027,1,1,0,5,0,DateTimeKind.Local));
+        var now=reset.AddMinutes(-10);
+        Check(Design.ResetTime(reset.ToUnixTimeSeconds(),now)=="1/1 00:05","local reset across midnight");
+        Check(Design.ResetTime(null,now)==null&&Design.ResetTime(reset.ToUnixTimeSeconds(),reset)==null&&
+            Design.ResetTime(long.MaxValue,now)==null,"unknown, expired or invalid reset");
+    }
     static void CheckCompactions(Rectangle area,float scale){
         var a=new Anchor{Mode=View.Session};
         var d=new Reading{ok=true,source="id"};
@@ -143,6 +167,7 @@ internal static class TestMeter {
         Check(a.CompactionCount==1&&a.CompactionIndex==0&&area.Contains(a.Panel),"single event fits");
         Check(a.Hit(Hit(a,Anchor.Older))==0&&a.Hit(Hit(a,Anchor.Newer))==0,"no navigation for one event");
         using(var pic=Design.Render(a,d,null,false))Check(pic.Height>=a.Panel.Height,"compaction panel");
+        d.ok=true;d.used=187700;d.capacity=258400;d.ctxFresh=9600;d.ctxRead=177900;d.ctxOutput=200;
         d.compactions=new[]{first,pending};
         a.ObserveCompactions(d);a.Update(area,scale,Point.Empty,1,false);
         Check(a.CompactionIndex==1&&a.Hit(Hit(a,Anchor.Newer))==0,"newest first");
@@ -215,6 +240,10 @@ internal static class TestMeter {
             Check(current.GetPixel((int)(20*a.Scale),y)!=first.GetPixel((int)(20*a.Scale),y),"keep account tiles visible on refresh");
         }
         a.AccountBusy=false;
+        data.weeklyResetsAt=DateTimeOffset.UtcNow.AddDays(5).ToUnixTimeSeconds();
+        data.fiveHourRemaining=68.55;
+        data.fiveHourResetsAt=DateTimeOffset.UtcNow.AddHours(3).ToUnixTimeSeconds();
+        data.streak=2;
         foreach(int filter in new[]{Anchor.Week,Anchor.Month,Anchor.All}){
             Click(a,filter);
             Check(!a.WantsAccount&&!a.WantsRefresh,"date filter uses in-memory account data");
@@ -365,6 +394,8 @@ internal static class TestMeter {
     [STAThread]static void Main(string[] args){try{Run(args);}catch(Exception e){Console.WriteLine(e.GetType().Name); Console.WriteLine(e.Message);Environment.ExitCode=1;}}
     static void Run(string[] args){
         Application.EnableVisualStyles();
+        CheckRemaining();
+        Console.WriteLine("Context remaining, rounding, invalid readings and local quota reset times OK");
         foreach(float s in new float[]{1,1.25f,1.5f,2})Layout(new Rectangle(-1300,340,1280,970),s);
         Layout(new Rectangle(5,50,348,322),1);
         Console.WriteLine("Compaction count, precision, missing sides, paging, layout and footer hit tests OK");

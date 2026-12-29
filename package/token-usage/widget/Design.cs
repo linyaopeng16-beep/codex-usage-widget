@@ -39,8 +39,11 @@ internal sealed class Reading {
     public double? hit {get;set;}
     public double? first {get;set;}
     public double? Fraction {
-        get { return (ok && capacity > 0 && used.HasValue) ?
-            (double?)Math.Max(0,Math.Min(1,used.Value/capacity.Value)) : null; }
+        get { return (ok && capacity > 0 && used >= 0 && !Double.IsInfinity(capacity.Value) && !Double.IsInfinity(used.Value)) ?
+            (double?)Math.Min(1,used.Value/capacity.Value) : null; }
+    }
+    internal double? Remaining {
+        get { return Fraction.HasValue ? (double?)Math.Max(0,capacity.Value-used.Value) : null; }
     }
 }
 
@@ -106,6 +109,8 @@ internal sealed class AccountUsage {
     public int? longest {get;set;}
     public double? weeklyRemaining {get;set;}
     public double? fiveHourRemaining {get;set;}
+    public long? weeklyResetsAt {get;set;}
+    public long? fiveHourResetsAt {get;set;}
 }
 internal sealed class History {
     public SessionList listing {get;set;}
@@ -138,10 +143,13 @@ internal static partial class Design {
         if(n>=1e3)return F(n/1e3,"0.##")+"K";
         return F(n,"0");
     }
-    static string Percent(double? f) {
+    internal static string Percent(double? f,bool remaining=false) {
         if(!f.HasValue)return "—";
-        if(f>0&&f<.01)return "<1%";
-        return F(f.Value*100,"0")+"%";
+        if(f>0&&f<.01)return remaining?">99%":"<1%";
+        if(f>.99&&f<1)return remaining?"<1%":">99%";
+        // Round once so used and remaining add up even at half-percent boundaries.
+        double used=Math.Round(f.Value*100,MidpointRounding.AwayFromZero);
+        return F(remaining?100-used:used,"0")+"%";
     }
     // China Foreign Exchange Trade System, USD/CNY central parity, 2026-12-25.
     // https://www.chinamoney.org.cn/english/ — keep the capture and history in USD.
@@ -219,22 +227,29 @@ internal static partial class Design {
         T(g,value,x,y+19,116,15,Ink,0,chinese?Chinese:Strong);
     }
     static void Context(Graphics g,Reading d) {
-        T(g,"上下文已用",14,23,63,12.5f,Dim);
-        T(g,Percent(d.Fraction),80,23,44,13.4f,Ink,0,Strong);
-        string ratio=d.Fraction.HasValue?"~"+Compact(d.used.Value)+" / "+Compact(d.capacity.Value):"—";
-        T(g,ratio,125,23,129,13.3f,Ink,2,Strong);
-        Round(g,14,43,240,4,2,Mid);
+        double? left=d.Remaining;
+        int header=left.HasValue?17:23, bar=left.HasValue?52:43;
+        T(g,"上下文已用",14,header,63,12.5f,Dim);
+        T(g,Percent(d.Fraction),80,header,44,13.4f,Ink,0,Strong);
+        string ratio=left.HasValue?"~"+Compact(d.used.Value)+" / "+Compact(d.capacity.Value):"—";
+        T(g,ratio,125,header,129,13.3f,Ink,2,Strong);
+        if(left.HasValue){
+            T(g,"上下文剩余",14,38,63,12.5f,Dim);
+            T(g,Percent(d.Fraction,true),80,38,44,13.4f,Accent(d),0,Strong);
+            T(g,"~"+Compact(left.Value)+" tok",125,38,129,13.3f,Ink,2,Strong);
+        }
+        Round(g,14,bar,240,4,2,Mid);
         long?[] n={d.ctxFresh,d.ctxRead,d.ctxOutput};
         string[] names={"未命中输入","缓存读取","输出"};
         Color[] swatch={C(0xAEB1B7),C(0xAE90FC),C(0x548CFA)};
         bool usable=d.Fraction.HasValue&&n.All(v=>v.HasValue)&&n.Sum()==d.used;
-        if(!usable&&d.Fraction>0)Round(g,14,43,Math.Max(3,(float)d.Fraction.Value*240),4,2,Blue);
+        if(!usable&&d.Fraction>0)Round(g,14,bar,Math.Max(3,(float)d.Fraction.Value*240),4,2,Blue);
         double offset=0;
         for(int i=0;i<3;i++){
-            int y=71+24*i;
+            int y=left.HasValue?75+23*i:71+24*i;
             if(usable&&n[i]>0){
                 double w=240*n[i].Value/Math.Max(d.capacity.Value,d.used.Value);
-                using(var b=new SolidBrush(swatch[i]))g.FillRectangle(b,14+(float)offset,43,(float)w,4);
+                using(var b=new SolidBrush(swatch[i]))g.FillRectangle(b,14+(float)offset,bar,(float)w,4);
                 offset+=w;
             }
             Round(g,14,y-4,8,8,1.6f,swatch[i]);
