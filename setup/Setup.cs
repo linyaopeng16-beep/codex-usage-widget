@@ -1,8 +1,9 @@
 // .NET Framework 4.8, C# 5. Use the compiler's default asInvoker manifest.
 // csc /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ /out:CodexUsage.exe
-//     /resource:payload.zip,package.zip /r:System.IO.Compression.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll Setup.cs
+//     /resource:payload.zip,package.zip /r:System.IO.Compression.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll Setup.cs AutoUpdateSettings.cs
 // --test-install <absolute destination> runs only the extraction, with no UI or startup action.
 // --update <PID> requires the running widget in the selected Codex home and a strictly newer payload.
+// --auto-update <PID> also requires the local opt-in and exact pending version.
 // Exit: 0 success, 2 occupied/ineligible, 3 bad arguments/path, 4 setup/preflight error, 5 launch error,
 // 6 cancelled, 7 wrong PID, 8 rolled back, 9 incomplete rollback. SETUP_TEST suppresses completion UI in CI.
 using System;
@@ -244,7 +245,7 @@ internal static class Setup {
             }
         }
     }
-    static int Upgrade(string home,string target,int pid,Version old,Version next,
+    static int Upgrade(string home,string target,int pid,Version old,Version next,bool automatic,
                        Dictionary<string,ZipArchiveEntry> files,out string message) {
         message="";
         string exe=Under(target,Exe);
@@ -263,6 +264,9 @@ internal static class Setup {
             string failed=Under(archive,"failed-v"+next+"-"+tag);
             if(Exists(backup) || Exists(failed) || Installed(target)!=old)
                 throw new IOException("原安装在准备期间发生变化，本次未升级。");
+            // Recheck after preflight, before asking the old widget to close.
+            if(automatic && !AutoUpdateSettings.Pending(target,next.ToString()))return 6;
+            if(AutoUpdateSettings.Enabled(target))AutoUpdateSettings.SetEnabled(stage,true);
             // An in-app update may inherit the old widget's working directory.
             Environment.CurrentDirectory=home;
             bool stopped=false, saved=false, published=false;
@@ -301,7 +305,7 @@ internal static class Setup {
         })) { }
     }
 
-    static int RunInstall(string target,int pid,bool testing,out string message,out bool settingsOnly) {
+    static int RunInstall(string target,int pid,bool testing,out string message,out bool settingsOnly,bool automatic=false) {
         settingsOnly=false;
         message="";
         bool present=Exists(target);
@@ -316,6 +320,7 @@ internal static class Setup {
             using(var archive=new ZipArchive(embedded,ZipArchiveMode.Read,false,Encoding.UTF8)) {
                 var files=CheckEntries(archive);
                 Version next=PayloadVersion(files);
+                if(automatic && (pid<=0 || testing || !AutoUpdateSettings.Pending(target,next.ToString())))return 6;
                 string parent=Path.GetDirectoryName(target);
                 if(!present) {
                     string stage=Extract(parent,files);
@@ -328,7 +333,7 @@ internal static class Setup {
                     // A matching installer can change the launch preference without reinstalling.
                     if(next==old && pid==0 && !testing && SameWidget(target,files[Exe])) {
                         settingsOnly=true;
-                        message="已安装 "+old+"，安装文件保持不变。\n可在下方调整随客户端启动的设置。";
+                        message="已安装 "+old+"，安装文件保持不变。\n可在下方调整随客户端启动和自动升级设置。";
                         return 2;
                     }
                     message="当前版本 "+old+"，安装包版本 "+next+"。\n只允许升级到更高版本，已保留原安装。";
@@ -342,7 +347,7 @@ internal static class Setup {
                 bool first;
                 using(var guard=new System.Threading.Mutex(false,@"Local\CodexUsageWidget.Setup",out first)) {
                     if(!first) throw new IOException("另一个升级任务正在运行。");
-                    return Upgrade(home,target,pid,old,next,files,out message);
+                    return Upgrade(home,target,pid,old,next,automatic,files,out message);
                 }
             }
         }
@@ -361,7 +366,8 @@ internal static class Setup {
     static int Main(string[] args) {
         int pid=0;
         bool testing=args.Length==2 && args[0]=="--test-install";
-        if(!testing && args.Length!=0 && (args.Length!=2 || args[0]!="--update" ||
+        bool automatic=args.Length==2 && args[0]=="--auto-update";
+        if(!testing && args.Length!=0 && (args.Length!=2 || (!automatic && args[0]!="--update") ||
             !Int32.TryParse(args[1],out pid) || pid<=0)) return 3;
         if(!testing) {
             try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch(EntryPointNotFoundException) { }
@@ -376,7 +382,7 @@ internal static class Setup {
             if(String.IsNullOrWhiteSpace(home)) home=DefaultHome;
             target=Destination(testing?args[1]:Path.Combine(home,"skills","token-usage"));
             code=4;
-            code=RunInstall(target,pid,testing,out message,out settingsOnly);
+            code=RunInstall(target,pid,testing,out message,out settingsOnly,automatic);
             if(code==0 && !testing && message=="") {
                 code=5;
                 StartWidget(target,Path.GetDirectoryName(Path.GetDirectoryName(target)),false,false);
@@ -387,7 +393,7 @@ internal static class Setup {
         }
 #if !SETUP_TEST
         // Before WM_CLOSE, the active widget reports failures itself. Afterwards this process must do it.
-        if(testing || code==6 || (pid>0 && code!=0 && code!=8 && code!=9)) return code;
+        if(testing || code==6 || (automatic && code==0) || (pid>0 && code!=0 && code!=8 && code!=9)) return code;
         if(code==3 || code==4 || code==8 || code==9) {
             MessageBox.Show(message,"安装未完成",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         } else {
@@ -440,9 +446,10 @@ internal static class Setup {
             return task;
         }
 
-        internal bool Enabled {
-            get { dynamic task=Existing(); return task!=null && task.Enabled; }
+        internal bool? CurrentSetting {
+            get { dynamic task=Existing(); return task==null ? (bool?)null : (bool)task.Enabled; }
         }
+        internal bool Enabled { get { return CurrentSetting==true; } }
 
         internal void SetEnabled(bool enabled) {
             if(enabled && Installed(folder)==null)
@@ -476,9 +483,9 @@ internal static class Setup {
 
     internal sealed class Result : Form {
         readonly string folder;
-        readonly CheckBox startup,client;
+        readonly CheckBox startup,client,automatic;
         readonly ClientStartup launch;
-        bool initiallyEnabled;
+        bool initiallyEnabled,initiallyAutomatic;
         public Result(string directory,int code,string message,bool settingsOnly=false,string taskName=ClientStartup.Name) {
             folder = directory;
             bool installed = code == 0 && message=="", upgraded = code == 0 && message!="", upgrading = code == 6;
@@ -489,14 +496,15 @@ internal static class Setup {
             AutoScaleMode = AutoScaleMode.Dpi;
             Font = new Font("Microsoft YaHei UI",10);
             Text = "Codex 用量挂件";
-            ClientSize = new Size(490,offer ? 358 : 326);
+            int buttons=offer ? (installed ? 350 : 323) : 258;
+            ClientSize = new Size(490,offer ? buttons+64 : 326);
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             BackColor = Color.FromArgb(251,249,244);
             ForeColor = Color.FromArgb(45,41,37);
             MaximizeBox = MinimizeBox = ShowIcon = false;
             AddText("CODEX    /    TOKEN USAGE",24,24,9,true,clay);
-            AddText(installed ? "用量挂件已安装" : upgraded ? "用量挂件已升级" : settingsOnly ? "挂件启动设置" :
+            AddText(installed ? "用量挂件已安装" : upgraded ? "用量挂件已升级" : settingsOnly ? "挂件启动与升级设置" :
                 upgrading ? "升级用量挂件" : code == 2 ? "保留当前安装" : "安装完成，挂件未能启动",
                     56,46,19,true,ForeColor);
             AddText(installed ? "切回 Codex，在右下角悬停查看明细，单击即可固定。\n在新对话中输入 $token-usage 可查看用量看板。" :
@@ -510,17 +518,29 @@ internal static class Setup {
             if(offer) {
                 client=new CheckBox { Text="随 ChatGPT / Codex 启动", AutoSize=true, Location=new Point(32,installed?235:208) };
                 Controls.Add(client);
-                string hint="通过 Windows 任务计划程序响应打包版客户端的启动事件。";
+                string hint="通过 Windows 任务计划程序随打包版桌面客户端启动。";
                 try {
                     launch=new ClientStartup(directory,taskName);
-                    client.Checked=initiallyEnabled=launch.Enabled;
+                    bool? existing=launch.CurrentSetting;
+                    initiallyEnabled=existing==true;
+                    client.Checked=existing??installed;
                 } catch(Exception ex) {
                     client.Enabled=false;
                     hint=ex is InvalidDataException ? ex.Message : "无法读取任务计划程序。请手动启动或使用 Windows 登录启动。";
                 }
-                AddText(hint,installed?263:238,25,9,false,Color.FromArgb(101,94,88));
+                AddText(hint,client.Top+28,25,9,false,Color.FromArgb(101,94,88));
+                automatic=new CheckBox { Text="自动升级", AutoSize=true, Location=new Point(32,client.Top+55) };
+                Controls.Add(automatic);
+                string updateHint="点「完成」保存设置。开启后将自动下载安装新版并重启挂件。";
+                try {
+                    initiallyAutomatic=AutoUpdateSettings.Enabled(folder);
+                    automatic.Checked=installed || initiallyAutomatic;
+                } catch(Exception) {
+                    automatic.Enabled=false;
+                    updateHint="无法读取自动升级设置。请在挂件中手动检查更新。";
+                }
+                AddText(updateHint,automatic.Top+28,25,9,false,Color.FromArgb(101,94,88));
             }
-            int buttons=offer?294:258;
             var open = new Button { Text = "打开目录", FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(32,buttons,120,40),
                                     ForeColor = clay, Enabled = Directory.Exists(directory) };
             open.FlatAppearance.BorderSize = 0;
@@ -542,6 +562,17 @@ internal static class Setup {
                         MessageBox.Show(this,"挂件安装文件已保留。可手动启动或使用 Windows 登录启动。\n"+ex.Message,
                                         "未更改随客户端启动设置",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                         client.Checked=initiallyEnabled;
+                        return;
+                    }
+                }
+                if(automatic!=null && automatic.Enabled && automatic.Checked!=initiallyAutomatic) {
+                    try {
+                        AutoUpdateSettings.SetEnabled(folder,automatic.Checked);
+                        initiallyAutomatic=automatic.Checked;
+                    } catch(Exception ex) {
+                        MessageBox.Show(this,"请检查安装目录的写入权限。\n"+ex.Message,
+                                        "无法保存自动升级设置",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                        automatic.Checked=initiallyAutomatic;
                         return;
                     }
                 }

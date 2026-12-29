@@ -31,13 +31,14 @@ foreach ($item in @('SKILL.md','agents\openai.yaml','ui\panel.html','scripts\rat
 }
 [IO.File]::Copy((Join-Path $root 'package\INSTALL.md'),(Join-Path $payload 'INSTALL.md'))
 [IO.File]::Copy((Join-Path $root 'LICENSE'),(Join-Path $payload 'LICENSE'))
+$autoSettings = Join-Path $root 'setup\AutoUpdateSettings.cs'
 $common = @('/nologo','/optimize+','/platform:x64','/codepage:65001','/utf8output',
             '/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll')
 Push-Location -LiteralPath (Join-Path $src 'widget')
 try {
     $widget = Join-Path $payload 'widget\CodexUsageWidget.exe'
     $flags = $common + @('/win32manifest:app.manifest','/reference:System.Web.Extensions.dll',
-        'Design.cs','Desktop.cs','Program.cs','Statistics.cs','Updates.cs')
+        'Design.cs','Desktop.cs','Program.cs','Statistics.cs','Updates.cs',$autoSettings)
     & $compiler /target:winexe "/out:$widget" @flags
     if ($LASTEXITCODE) { throw 'Widget compilation failed' }
     $test = Join-Path $work 'VerifyLayout.exe'
@@ -46,7 +47,7 @@ try {
     & $test --layout
     if ($LASTEXITCODE) { throw 'Navigation or currency tests failed' }
     $checks = Join-Path $work 'TestUpdates.exe'
-    & $compiler @common /target:exe /main:TestUpdates "/out:$checks" /reference:System.Web.Extensions.dll Updates.cs TestUpdates.cs
+    & $compiler @common /target:exe /main:TestUpdates "/out:$checks" /reference:System.Web.Extensions.dll Updates.cs TestUpdates.cs $autoSettings
     if ($LASTEXITCODE) { throw 'Update tests did not compile' }
     & $checks
     if ($LASTEXITCODE) { throw 'Update tests failed' }
@@ -57,7 +58,7 @@ $zip = Join-Path $work 'payload.zip'
 $name = "Codex-Meter-v$version-win-x64.exe"
 $installer = Join-Path $work $name
 $setup = Join-Path $root 'setup\Setup.cs'
-& $compiler @common /target:winexe /reference:System.IO.Compression.dll "/out:$installer" "/resource:$zip,package.zip" $setup
+& $compiler @common /target:winexe /reference:System.IO.Compression.dll "/out:$installer" "/resource:$zip,package.zip" $setup $autoSettings
 if ($LASTEXITCODE) { throw 'Installer compilation failed' }
 & (Join-Path $root 'setup\Verify.ps1') -Installer $installer
 $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()

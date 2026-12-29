@@ -14,6 +14,7 @@ internal sealed class UpdateInfo {
     public string sha256 {get;set;}
     public int bytes {get;set;}
     internal bool FromMirror; // Set locally, never taken from the manifest.
+    internal bool Confirmed; // Both existing feeds described the exact same package.
     internal string FileName {get{return "Codex-Meter-v"+version+"-win-x64.exe";}}
     internal static Version ParseVersion(string s) {
         if(s==null||!Regex.IsMatch(s,@"\A(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z"))
@@ -118,6 +119,8 @@ internal sealed class UpdateAgent {
         Task.WaitAll(new Task[]{pagesTask,rawTask},timeoutMs);
         var pages=pagesTask.IsCompleted?pagesTask.Result:null;
         var raw=rawTask.IsCompleted?rawTask.Result:null;
+        if(pages!=null && raw!=null)
+            pages.Confirmed=pages.version==raw.version && pages.bytes==raw.bytes && pages.sha256==raw.sha256;
         if(raw!=null&&(pages==null||raw.NewerThan(pages.version)))return raw;
         if(pages!=null)return pages;
         throw new IOException("Update service unavailable");
@@ -131,6 +134,25 @@ internal sealed class UpdateAgent {
         // A valid Raw manifest does not guarantee that its larger EXE is available.
         // Use the API only for transport failures and keep the original manifest's digest.
         fetch(Contents+info.FileName+"?ref=main");
+    }
+
+    // Explicit checks offer a button. Only a scheduled check can install unattended.
+    internal void ApplyCheck(UpdateInfo feed,string local,string folder,bool manual,Action<UpdateInfo,bool> install) {
+        offer=feed.NewerThan(local)?feed:null;
+        if(offer==null){
+            state=manual?new State("已是最新"):Idle;
+            return;
+        }
+        state=new State("一键升级",offer.version);
+        if(manual || !feed.Confirmed || disposed)return;
+        try{
+            if(!AutoUpdateSettings.CanAttempt(folder,feed.version))return;
+            state=new State("下载中 0%",feed.version,true);
+            install(feed,true);
+        }catch(Exception){
+            // Keep the offer for a manual retry, including on first-check download failures.
+            state=new State("升级失败 · 重试",feed.version);
+        }
     }
 
     // Called from the existing window timer only. Network and disk work never run on that thread.
@@ -151,11 +173,9 @@ internal sealed class UpdateAgent {
         ThreadPool.QueueUserWorkItem(delegate {
             try{
                 if(install){
-                    Install(prior);
+                    Install(prior,false);
                 }else{
-                    var feed=Check();
-                    offer=feed.NewerThan(Local)?feed:null;
-                    state=offer!=null?new State("一键升级",offer.version):manual?new State("已是最新"):Idle;
+                    ApplyCheck(Check(),Local,Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..")),manual,Install);
                 }
             }catch(Exception){
                 state=prior!=null?new State(install?"升级失败 · 重试":"一键升级",prior.version)
@@ -164,7 +184,7 @@ internal sealed class UpdateAgent {
         });
     }
 
-    void Install(UpdateInfo info) {
+    void Install(UpdateInfo info,bool automatic) {
         if(!info.NewerThan(Local))throw new InvalidDataException();
         string dir=Path.Combine(Path.GetTempPath(),"CodexMeter-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -188,7 +208,10 @@ internal sealed class UpdateAgent {
             state=new State("正在校验",info.version,true);
             using(var s=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read)){
                 if(!info.Matches(s)||disposed)throw new InvalidDataException();
-                var start=new ProcessStartInfo(file,"--update "+Process.GetCurrentProcess().Id);
+                if(automatic && (!info.Confirmed || !AutoUpdateSettings.MarkAttempt(target.FullName,info.version)))
+                    throw new OperationCanceledException();
+                if(disposed)throw new OperationCanceledException();
+                var start=new ProcessStartInfo(file,(automatic?"--auto-update ":"--update ")+Process.GetCurrentProcess().Id);
                 start.WorkingDirectory=dir;
                 start.UseShellExecute=false;
                 start.EnvironmentVariables["CODEX_HOME"]=target.Parent.Parent.FullName;

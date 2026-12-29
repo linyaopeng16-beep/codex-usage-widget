@@ -24,8 +24,8 @@ function Start-Fixture([string]$Path,[string]$Arguments,[string]$Site) {
     $info.EnvironmentVariables['CODEX_HOME'] = $Site
     return [Diagnostics.Process]::Start($info)
 }
-function Assert-Update([string]$Site,[int]$ProcessId,[int]$Expected) {
-    $p = Start-Fixture $setup "--update $ProcessId" $Site
+function Assert-Update([string]$Site,[int]$ProcessId,[int]$Expected,[string]$Mode='--update') {
+    $p = Start-Fixture $setup "$Mode $ProcessId" $Site
     Assert-Upgrade ($p.WaitForExit(30000)) 'Installer timeout'
     Assert-Upgrade ($p.ExitCode -eq $Expected) "Expected $Expected, got $($p.ExitCode)"
 }
@@ -75,7 +75,7 @@ Assert-Upgrade ($LASTEXITCODE -eq 0) 'Mock compilation failed'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = Join-Path $work 'payload.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($payload,$zip)
-& $compiler /nologo /target:winexe /platform:x64 /codepage:65001 /define:SETUP_TEST /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll "/resource:$zip,package.zip" "/out:$setup" "$PSScriptRoot\Setup.cs"
+& $compiler /nologo /target:winexe /platform:x64 /codepage:65001 /define:SETUP_TEST /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll "/resource:$zip,package.zip" "/out:$setup" "$PSScriptRoot\Setup.cs" "$PSScriptRoot\AutoUpdateSettings.cs"
 Assert-Upgrade ($LASTEXITCODE -eq 0) 'Setup compilation failed'
 
 function New-Fixture([string]$Name,[string]$Version) {
@@ -98,6 +98,7 @@ function Start-Old([string]$Site) {
 $control = New-Fixture 'control' ''
 $bad = New-Fixture 'invalid-package' '1.1.0'
 $fail = New-Fixture 'failed-launch' ''
+$auto = New-Fixture 'automatic' '1.1.0'
 try {
     $other = Start-Old $control
     foreach ($v in '1.2.0','1.10.0','invalid') {
@@ -122,14 +123,29 @@ try {
     Assert-Upgrade (!$old.HasExited -and (Test-Path -LiteralPath "$bad\skills\token-usage\old-only")) 'Preflight disturbed old widget'
     Write-FixtureFile "$fail\fail-new" '1'
     $legacy = Start-Old $fail
-    Assert-Update $fail $legacy.Id 8
+    $failedSetting = Join-Path $fail 'skills\token-usage\auto-update.enabled'
+    Write-FixtureFile $failedSetting 'on:1.2.0'
+    Assert-Update $fail $legacy.Id 8 '--auto-update'
+    Assert-Upgrade ([IO.File]::ReadAllText($failedSetting) -ceq 'on:1.2.0') 'Rollback did not retain the attempted version'
     Assert-Upgrade ($legacy.HasExited -and [int][IO.File]::ReadAllText("$fail\running.pid") -ne $legacy.Id) 'No restart after rollback'
     Assert-Upgrade (!(Test-Path -LiteralPath "$fail\skills\token-usage\VERSION")) 'Legacy version not restored'
     Assert-Upgrade ([IO.File]::ReadAllText("$fail\skills\token-usage\old-only") -eq 'user changes') 'Lost original content'
     Assert-Upgrade (@(Get-ChildItem -LiteralPath "$fail\token-usage-backups" -Filter 'failed-v1.2.0-*' -Directory).Count -eq 1) 'Failed package not retained'
     Assert-Upgrade (!$other.HasExited -and !$old.HasExited) 'Wrong widget was closed'
+    $before = Start-Old $auto
+    $setting = Join-Path $auto 'skills\token-usage\auto-update.enabled'
+    Assert-Update $auto $before.Id 6 '--auto-update'
+    Write-FixtureFile $setting 'on:1.1.9'
+    Assert-Update $auto $before.Id 6 '--auto-update'
+    Assert-Upgrade (!$before.HasExited) 'Unapproved automatic version closed the widget'
+    Write-FixtureFile $setting 'on:1.2.0'
+    Assert-Update $auto $before.Id 0 '--auto-update'
+    Assert-Upgrade ($before.HasExited -and [int][IO.File]::ReadAllText("$auto\running.pid") -ne $before.Id) 'No restart after automatic upgrade'
+    Assert-Upgrade ([IO.File]::ReadAllText($setting) -ceq 'on') 'Automatic update preference lost'
+    Assert-Upgrade ([IO.File]::ReadAllText("$auto\skills\token-usage\VERSION") -eq '1.2.0') 'New version missing'
+    Write-Output 'PASS: automatic upgrade requires the requested version, preserves preference and restarts'
     Write-Output 'PASS: version rules, unknown folder, PID/path matching, preflight failure, rollback and restart'
 } finally {
-    foreach ($site in $control,$bad,$fail) { Write-FixtureFile "$site\stop" '1' }
+    foreach ($site in $control,$bad,$fail,$auto) { Write-FixtureFile "$site\stop" '1' }
 }
 

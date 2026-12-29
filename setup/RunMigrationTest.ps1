@@ -14,6 +14,6 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip=Join-Path $work 'probe.zip'
 [IO.Compression.ZipFile]::CreateFromDirectory($stub,$zip)
 $test=Join-Path $work 'upgrade.test.exe'
-& $cc @flags /define:SETUP_TEST /reference:System.IO.Compression.dll "/out:$test" "/resource:$zip,package.zip" (Join-Path $PSScriptRoot 'Setup.cs')
+& $cc @flags /define:SETUP_TEST /reference:System.IO.Compression.dll "/out:$test" "/resource:$zip,package.zip" (Join-Path $PSScriptRoot 'Setup.cs') (Join-Path $PSScriptRoot 'AutoUpdateSettings.cs')
 if($LASTEXITCODE){throw 'Setup test build error'}
 & (Join-Path $PSScriptRoot 'TestUpgrade.ps1') -OldInstaller $OldInstaller -Installer $test

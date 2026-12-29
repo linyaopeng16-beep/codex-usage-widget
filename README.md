@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-[下载 Windows x64 一键安装版 v1.7.6](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.6-win-x64.exe) · [备用下载](releases/v1.7.6.md#github-api) · [试用与反馈](#试用与反馈) · [交互演示](https://linyaopeng16-beep.github.io/codex-usage-widget/) · [安装说明](package/INSTALL.md) · [SHA256 校验文件](https://linyaopeng16-beep.github.io/codex-usage-widget/SHA256-v1.7.6.txt)
+[下载 Windows x64 一键安装版 v1.7.7](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.7-win-x64.exe) · [备用下载](releases/v1.7.7.md#github-api) · [试用与反馈](#试用与反馈) · [交互演示](https://linyaopeng16-beep.github.io/codex-usage-widget/) · [安装说明](package/INSTALL.md) · [SHA256 校验文件](https://linyaopeng16-beep.github.io/codex-usage-widget/SHA256-v1.7.7.txt)
 
 在 Codex 桌面窗口右下角查看上下文占用、Token 输入与输出、缓存命中率和人民币费用估算。鼠标悬停预览，单击固定，再点徽章或面板外收起。点明细底部「用量与热力图」，可在本机和账号统计之间切换。点左上角「返回明细」回到当前会话。
 
@@ -18,7 +18,9 @@
 
 切换对话时，挂件约每 0.25 秒检查一次当前会话。识别到切换后先清除旧读数，再显示新对话的用量。从另一条对话创建的会话也能按当前会话 ID 读取。新对话需要等 Codex 写入首条用量记录。
 
-**[v1.7.6 新增功能](releases/v1.7.6.md)** · 以下两项复用现有数据，无需额外请求或权限。
+**[v1.7.7 新增功能](releases/v1.7.7.md)** · 新装默认勾选「随 ChatGPT / Codex 启动」和「自动升级」，点「完成」保存。使用 v1.7.6 时，先点「检查更新」→「一键升级」，再在完成窗口勾选「自动升级」并点「完成」。
+
+**[上下文余量与额度重置时间](releases/v1.7.6.md)** · 以下两项复用现有数据，无需额外请求或权限。
 
 - 会话明细里的「上下文剩余」根据最近一次有效用量和窗口上限，估算当前对话还剩多少空间，显示百分比和大约可用的 Token 数。上下文空间与账号额度无关。
 - 在「账号统计」里，5 小时和每周额度卡片会按本地时间显示下次重置的日期和时间。官方未返回有效时间时，挂件会省略该项。额度以查询时为准，点击右上角的刷新按钮可更新。
@@ -68,36 +70,40 @@ GitHub Issues 公开可见。请勿粘贴聊天内容、原始日志、密钥或
 ## 在另一台电脑上使用
 
 1. 准备 Windows 10 / 11 x64、.NET Framework 4.8 和 Codex 桌面版。**无需单独安装 Python 或 Node.js。**
-2. 下载 [Codex-Meter-v1.7.6-win-x64.exe](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.6-win-x64.exe)。安装器未签名，请遵守设备安全策略。在下载目录用 PowerShell 运行下面的命令，核对结果与 [SHA256 校验文件](https://linyaopeng16-beep.github.io/codex-usage-widget/SHA256-v1.7.6.txt) 第一列的 64 个字符。如果不一致，请勿运行安装器。
+2. 下载 [Codex-Meter-v1.7.7-win-x64.exe](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.7-win-x64.exe)。安装器未签名，请遵守设备安全策略。在下载目录用 PowerShell 运行下面的命令，核对结果与 [SHA256 校验文件](https://linyaopeng16-beep.github.io/codex-usage-widget/SHA256-v1.7.7.txt) 第一列的 64 个字符。如果不一致，请勿运行安装器。
 
    ```powershell
-   (Get-FileHash -Algorithm SHA256 .\Codex-Meter-v1.7.6-win-x64.exe).Hash.ToLowerInvariant()
+   (Get-FileHash -Algorithm SHA256 .\Codex-Meter-v1.7.7-win-x64.exe).Hash.ToLowerInvariant()
    ```
 
-3. 双击安装器，安装后挂件会自动运行。需要登录时自动启动就勾选「随 Windows 登录启动」再点「完成」。
+3. 双击安装器。挂件安装后立即运行。在完成窗口检查启动和升级选项，点「完成」保存。
 4. 切回 Codex 窗口。安装包附带 `token-usage` 技能，新开对话输入 `$token-usage` 可以查看本机用量快照。
 
-### 随 ChatGPT / Codex 启动
+### 随 ChatGPT / Codex 启动和自动升级
 
-安装或升级成功后，在完成窗口勾选「随 ChatGPT / Codex 启动」并点「完成」。首次安装默认关闭，升级保留已有设置。以后可重新打开同一版本的安装包，勾选或取消此项并点「完成」，无需重装。它和「随 Windows 登录启动」相互独立。即使两项都开启，同一用户会话也只运行一个挂件。
+**全新安装** · 「随 ChatGPT / Codex 启动」和「自动升级」默认勾选，可分别取消。「随 Windows 登录启动」仍需单独勾选。点「完成」保存。即使两种启动方式都开启，同一用户会话也只运行一个挂件。
 
-此功能通过 Windows 任务计划程序响应受支持的打包版桌面客户端启动事件。若系统不支持该事件或不允许创建任务，可用登录启动或手动打开挂件。关闭时请在任务计划程序中找到 `Codex Meter - Start with Codex`，确认它指向当前挂件后再禁用。卸载时只移除已核对的挂件任务。
+**升级或修改设置** · 升级保留已有启动设置。从 v1.7.6 或更早版本升级时，「自动升级」默认关闭。要开启它，请在升级完成窗口勾选并点「完成」。以后重新打开与已安装挂件匹配的同版安装包即可调整这两项，无需重装。
+
+开启「自动升级」后，只有定时检查发现新版，且 GitHub Pages 与 GitHub Raw 两份清单的版本、大小和 SHA256 一致时，挂件才会自动下载安装包。安装包仍未签名。挂件核对大小和 SHA256 后，安装器离线自检、备份旧目录并重启挂件，客户端保持运行。若自动升级失败并回退，挂件不会自动重试同一版本。只有一份有效清单或两份清单不一致时，可手动升级。点击「检查更新」只显示结果。
+
+「随 ChatGPT / Codex 启动」通过 Windows 任务计划程序响应受支持的打包版桌面客户端启动事件。若系统不支持该事件或不允许创建任务，可用登录启动或手动打开挂件。关闭时请在任务计划程序中找到 `Codex Meter - Start with Codex`，确认它指向当前挂件后再禁用。卸载时只移除已核对的挂件任务。
 
 转发给另一台电脑只需发送 EXE 文件。[安装、升级与卸载](package/INSTALL.md)
 
 ## 自动检查与一键升级
 
-- **已经安装 v1.0.0 或 v1.1.0** 时，先下载并双击一次 [v1.7.6 安装器](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.6-win-x64.exe)，在弹出的升级窗口点「一键升级」。老版本本身没有检查更新的功能。
-- **从 v1.2.0 开始**，挂件启动约 10 秒后在 Codex 前台检查一次，此后每 6 小时检查。也可点明细底部「检查更新」。有新版时，徽章会出现蓝点，明细底部会显示目标版本和「一键升级」。点击才会下载安装包。
+- **已经安装 v1.0.0 或 v1.1.0** 时，先下载并双击一次 [v1.7.7 安装器](https://linyaopeng16-beep.github.io/codex-usage-widget/Codex-Meter-v1.7.7-win-x64.exe)，在弹出的升级窗口点「一键升级」。老版本本身没有检查更新的功能。
+- **从 v1.2.0 开始**，挂件启动约 10 秒后在 Codex 前台检查一次，此后每 6 小时检查。也可点明细底部「检查更新」。手动升级时，看到徽章上的蓝点后，打开明细确认目标版本，点「一键升级」下载安装包。
 - 在挂件内升级时，挂件先核对下载文件的大小和 SHA256。手动下载请按上面的步骤自行校验。两种方式都会先离线自检，确认新版可以运行后，安装器才关闭旧挂件，备份旧目录并启动新版。新版启动失败时尝试恢复旧目录和原进程。登录启动快捷方式和本地统计缓存保持不变。
 - 默认备份位置为 `%USERPROFILE%\.codex\token-usage-backups`。自定义主目录时为 `%CODEX_HOME%\token-usage-backups`。备份包含原目录的全部内容，每次升级会保留一份。自行改过的文件可从备份取回。
-- 已安装相同或更高版本、同名目录无法识别时，安装器保留原文件。版本相同且挂件程序与安装包一致时，仍可调整随客户端启动的设置。自定义技能请先退出挂件，单独备份并移走旧目录再安装。
+- 已安装相同或更高版本、同名目录无法识别时，安装器保留原文件。版本相同且挂件程序与安装包一致时，仍可调整随客户端启动和自动升级设置。自定义技能请先退出挂件，单独备份并移走旧目录再安装。
 
 **检查版本**时，挂件通过 HTTPS 同时读取 GitHub Pages 和 GitHub Raw 的清单，选择较新的有效版本。同版本优先 Pages。一端超时或清单无效时使用另一端，两端都不可用时停止本次检查。
 
 **下载安装包**时，挂件先用选中清单的来源，遇到网络错误或 HTTP 503 等错误时换到另一端。从 v1.7.3 起，两个地址都出现这类错误时会自动尝试同一仓库的 GitHub API。三个地址请求同一版本，均使用最初选定的文件大小和 SHA256 校验。校验不符就停止安装，不降级。更新请求不附带会话、路径、用量或设备标识。安装器未签名，SHA256 仅用于核对文件与清单是否一致。
 
-**升级到 v1.7.6 时，由当前安装的版本负责下载。** v1.7.3 已支持自动切换到 GitHub API。 若升级失败，可用 [GitHub API 手动下载并校验 v1.7.6](releases/v1.7.6.md#github-api)，再双击校验通过的安装包。
+**升级到 v1.7.7 时，由当前安装的版本负责下载。** v1.7.3 已支持自动切换到 GitHub API。若升级失败，可用 [GitHub API 手动下载并校验 v1.7.7](releases/v1.7.7.md#github-api)，再双击校验通过的安装包。
 
 ### 手动回退
 
@@ -112,7 +118,7 @@ GitHub Issues 公开可见。请勿粘贴聊天内容、原始日志、密钥或
 
 <img src="docs/img/offer.png" alt="示例中可点击一键升级" width="268">
 
-图中版本号为演示数据。历史下载包括 [v1.7.5 一键安装版](docs/Codex-Meter-v1.7.5-win-x64.exe)、[v1.7.4 一键安装版](docs/Codex-Meter-v1.7.4-win-x64.exe)、[v1.7.3 一键安装版](docs/Codex-Meter-v1.7.3-win-x64.exe)、[v1.7.2 一键安装版](docs/Codex-Meter-v1.7.2-win-x64.exe)、[v1.7.1 一键安装版](docs/Codex-Meter-v1.7.1-win-x64.exe)、[v1.7.0 一键安装版](docs/Codex-Meter-v1.7.0-win-x64.exe)、[v1.6.1 一键安装版](docs/Codex-Meter-v1.6.1-win-x64.exe)、[v1.6.0 一键安装版](docs/Codex-Meter-v1.6.0-win-x64.exe)、[v1.5.1 一键安装版](docs/Codex-Meter-v1.5.1-win-x64.exe)、[v1.5.0 一键安装版](docs/Codex-Meter-v1.5.0-win-x64.exe)、[v1.4.0 一键安装版](docs/Codex-Meter-v1.4.0-win-x64.exe)、[v1.3.1 一键安装版](docs/Codex-Meter-v1.3.1-win-x64.exe)、[v1.3.0 一键安装版](docs/Codex-Meter-v1.3.0-win-x64.exe)、[v1.2.0 一键安装版](docs/Codex-Meter-v1.2.0-win-x64.exe)、[v1.1.0 一键安装版](docs/Codex-Meter-v1.1.0-win-x64.exe) 和 [v1.0.0 ZIP](docs/Codex-Meter-v1.0.0-win-x64.zip)。
+图中版本号为演示数据。历史下载包括 [v1.7.6 一键安装版](docs/Codex-Meter-v1.7.6-win-x64.exe)、[v1.7.5 一键安装版](docs/Codex-Meter-v1.7.5-win-x64.exe)、[v1.7.4 一键安装版](docs/Codex-Meter-v1.7.4-win-x64.exe)、[v1.7.3 一键安装版](docs/Codex-Meter-v1.7.3-win-x64.exe)、[v1.7.2 一键安装版](docs/Codex-Meter-v1.7.2-win-x64.exe)、[v1.7.1 一键安装版](docs/Codex-Meter-v1.7.1-win-x64.exe)、[v1.7.0 一键安装版](docs/Codex-Meter-v1.7.0-win-x64.exe)、[v1.6.1 一键安装版](docs/Codex-Meter-v1.6.1-win-x64.exe)、[v1.6.0 一键安装版](docs/Codex-Meter-v1.6.0-win-x64.exe)、[v1.5.1 一键安装版](docs/Codex-Meter-v1.5.1-win-x64.exe)、[v1.5.0 一键安装版](docs/Codex-Meter-v1.5.0-win-x64.exe)、[v1.4.0 一键安装版](docs/Codex-Meter-v1.4.0-win-x64.exe)、[v1.3.1 一键安装版](docs/Codex-Meter-v1.3.1-win-x64.exe)、[v1.3.0 一键安装版](docs/Codex-Meter-v1.3.0-win-x64.exe)、[v1.2.0 一键安装版](docs/Codex-Meter-v1.2.0-win-x64.exe)、[v1.1.0 一键安装版](docs/Codex-Meter-v1.1.0-win-x64.exe) 和 [v1.0.0 ZIP](docs/Codex-Meter-v1.0.0-win-x64.zip)。
 
 </details>
 
@@ -133,7 +139,7 @@ GitHub Issues 公开可见。请勿粘贴聊天内容、原始日志、密钥或
 .\build.ps1 -RuntimeZip .\python-3.14.11-embed-amd64.zip
 ```
 
-构建自动测试多种缩放下的返回操作、统计读取、中文安装路径和防覆盖。验证通过后生成 `dist\Codex-Meter-v1.7.6-win-x64.exe` 和 `dist\SHA256.txt`。完整嵌入包及其 `runtime\LICENSE.txt` 随安装器分发。可用 `setup\Verify.ps1 -Installer <安装包路径>` 重跑隔离安装测试。
+构建自动测试多种缩放下的返回操作、统计读取、中文安装路径和防覆盖。验证通过后生成 `dist\Codex-Meter-v1.7.7-win-x64.exe` 和 `dist\SHA256.txt`。完整嵌入包及其 `runtime\LICENSE.txt` 随安装器分发。可用 `setup\Verify.ps1 -Installer <安装包路径>` 重跑隔离安装测试。
 
 ## 发布后续更新
 

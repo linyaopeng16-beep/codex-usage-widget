@@ -36,7 +36,7 @@ internal static class TestUpdates {
             Assert(calls==3);
         }
         var tie=UpdateAgent.Check(host=>current,2000);
-        Assert(!tie.FromMirror);
+        Assert(!tie.FromMirror && tie.Confirmed);
         int downloads=0;
         UpdateAgent.Download(tie,url=>{Assert(url==UpdateAgent.Primary+tie.FileName);downloads++;});
         Assert(downloads==1);
@@ -68,6 +68,51 @@ internal static class TestUpdates {
         }
         Console.WriteLine("Dual feeds: newer version, tie, invalid/unavailable hosts, timeout and three download paths OK");
     }
+    static void CheckAutomatic(string current){
+        string folder=Path.Combine(Path.GetTempPath(),"meter-options-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try{
+            var agent=new UpdateAgent();
+            var agreed=UpdateAgent.Check(host=>current,2000);
+            int installs=0;
+            bool automatic=false;
+            Action<UpdateInfo,bool> start=(info,auto)=>{installs++;automatic=auto;};
+            agent.ApplyCheck(agreed,"1.9.0",folder,false,start);
+            Assert(installs==0 && agent.Current.Label=="一键升级");
+            AutoUpdateSettings.SetEnabled(folder,true);
+            agent.ApplyCheck(agreed,"1.9.0",folder,true,start);
+            agent.ApplyCheck(agreed,"1.10.0",folder,false,start);
+            agent.ApplyCheck(agreed,"1.11.0",folder,false,start);
+            foreach(var other in new[]{"{}",current.Replace("1.10.0","1.9.1"),
+                current.Replace("4096","4097"),current.Replace(agreed.sha256,new string('a',64))}){
+                var partial=UpdateAgent.Check(host=>host==UpdateAgent.Mirror?current:other,2000);
+                Assert(!partial.Confirmed);
+                agent.ApplyCheck(partial,"1.9.0",folder,false,start);
+                Assert(installs==0 && agent.Current.Version=="1.10.0" && !agent.Current.Busy);
+            }
+            agent.ApplyCheck(agreed,"1.9.0",folder,false,(info,auto)=>{throw new IOException();});
+            Assert(!agent.Current.Busy && agent.Current.Label=="升级失败 · 重试");
+            agent.ApplyCheck(agreed,"1.9.0",folder,false,start);
+            Assert(installs==1 && automatic);
+            AutoUpdateSettings.SetEnabled(folder,false);
+            Assert(!AutoUpdateSettings.MarkAttempt(folder,agreed.version));
+            AutoUpdateSettings.SetEnabled(folder,true);
+            Assert(AutoUpdateSettings.MarkAttempt(folder,agreed.version));
+            Assert(AutoUpdateSettings.Pending(folder,agreed.version));
+            var restarted=new UpdateAgent();
+            restarted.ApplyCheck(agreed,"1.9.0",folder,false,start);
+            Assert(installs==1 && restarted.Current.Label=="一键升级");
+            Assert(AutoUpdateSettings.CanAttempt(folder,"1.10.1"));
+            restarted.Stop();
+            restarted.ApplyCheck(UpdateAgent.Check(host=>current.Replace("1.10.0","1.10.1"),2000),
+                                 "1.9.0",folder,false,start);
+            Assert(installs==1);
+        }finally{
+            AutoUpdateSettings.SetEnabled(folder,false);
+            Directory.Delete(folder,false);
+        }
+        Console.WriteLine("Automatic update opt-in, two-feed agreement, manual mode, cancellation and rollback guard OK");
+    }
     static int Main(string[] args){
         try{
             if(args.Length==1&&args[0]=="--online"){
@@ -80,6 +125,7 @@ internal static class TestUpdates {
             using(var h=SHA256.Create())hash=BitConverter.ToString(h.ComputeHash(payload)).Replace("-","").ToLowerInvariant();
             var data=new JavaScriptSerializer().Serialize(new {version="1.10.0",sha256=hash,bytes=payload.Length});
             CheckSources(data);
+            CheckAutomatic(data);
             var info=UpdateInfo.Parse(data);
             Assert(info.NewerThan("1.2.1")&&!info.NewerThan("1.10.0")&&!info.NewerThan("2.0.0"));
             Assert(info.FileName=="Codex-Meter-v1.10.0-win-x64.exe");
